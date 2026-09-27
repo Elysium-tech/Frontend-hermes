@@ -18,11 +18,11 @@ import Button from '@/shared/components/ui/Button.vue'
           Servidores, canais de voz e texto, bots e mídia — tudo em um lugar rápido e feito para gamers e criadores.
         </p>
         <div class="flex flex-wrap gap-3">
-          <RouterLink to="/servers/arcadium/midia">
-            <Button size="lg">Abrir o Arcadium</Button>
+          <RouterLink to="/register">
+            <Button size="lg">Criar conta grátis</Button>
           </RouterLink>
-          <RouterLink to="/servers/arcadium/midia">
-            <Button variant="outline" size="lg">Ver demo ao vivo</Button>
+          <RouterLink to="/login">
+            <Button variant="outline" size="lg">Entrar</Button>
           </RouterLink>
         </div>
         <div class="text-muted-foreground mt-8 flex items-center gap-4 text-sm">
@@ -32,7 +32,6 @@ import Button from '@/shared/components/ui/Button.vue'
         </div>
       </div>
 
-      <!-- Mock preview -->
       <div class="bg-card border-border overflow-hidden rounded-2xl border shadow-2xl">
         <div class="border-border text-muted-foreground flex h-10 items-center gap-2 border-b px-4 text-xs">
           <Hash class="h-4 w-4" /> mídia

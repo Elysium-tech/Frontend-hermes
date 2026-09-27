@@ -6,5 +6,6 @@ export const workspaceRoutes: RouteRecordRaw[] = [
     name: 'server',
     component: () => import('./views/ServerView.vue'),
     props: true,
+    meta: { requiresAuth: true },
   },
 ]

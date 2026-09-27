@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { ChevronDown, Hash, Volume2, Plus, Settings, Headphones, Mic } from '@lucide/vue'
+import { ChevronDown, Hash, Volume2, Plus } from '@lucide/vue'
 import type { Server } from '@/features/servers/types/server.schema'
 import { cn } from '@/shared/utils/cn'
-import Avatar from '@/shared/components/ui/Avatar.vue'
+import UserBar from '@/features/workspace/components/UserBar.vue'
 
 defineProps<{ server: Server | null; activeChannelId: string }>()
 const emit = defineEmits<{ (e: 'select', id: string): void }>()
@@ -43,15 +43,6 @@ function iconFor(icon: string) {
       </div>
     </div>
 
-    <div class="bg-muted flex items-center gap-2 px-2 py-2">
-      <Avatar fallback="JO" status="invisible" class="h-8 w-8 text-xs" />
-      <div class="min-w-0 flex-1 leading-tight">
-        <p class="text-foreground truncate text-[13px] font-semibold">João</p>
-        <p class="text-muted-foreground text-[11px]">Invisível</p>
-      </div>
-      <Mic class="text-muted-foreground hover:text-foreground h-4 w-4 cursor-pointer" />
-      <Headphones class="text-muted-foreground hover:text-foreground h-4 w-4 cursor-pointer" />
-      <Settings class="text-muted-foreground hover:text-foreground h-4 w-4 cursor-pointer" />
-    </div>
+    <UserBar />
   </aside>
 </template>

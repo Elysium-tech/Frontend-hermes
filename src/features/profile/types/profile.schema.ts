@@ -1,0 +1,49 @@
+import { z } from 'zod'
+
+export const UpdateProfileSchema = z.object({
+  displayName: z
+    .string()
+    .min(2, 'Nome deve ter no mínimo 2 caracteres')
+    .max(50, 'Nome deve ter no máximo 50 caracteres')
+    .optional()
+    .or(z.literal('')),
+  bio: z.string().max(300, 'Bio deve ter no máximo 300 caracteres').nullable().optional(),
+  avatarUrl: z
+    .string()
+    .url('URL do avatar inválida')
+    .nullable()
+    .optional()
+    .or(z.literal('')),
+  status: z.enum(['ONLINE', 'OFFLINE', 'IDLE', 'DO_NOT_DISTURB']).optional(),
+})
+
+export type UpdateProfileInput = z.infer<typeof UpdateProfileSchema>
+
+export const STATUS_OPTIONS = [
+  { value: 'ONLINE', label: 'Online' },
+  { value: 'IDLE', label: 'Ausente' },
+  { value: 'DO_NOT_DISTURB', label: 'Não perturbar' },
+  { value: 'OFFLINE', label: 'Offline' },
+] as const
+
+export type BackendStatus = (typeof STATUS_OPTIONS)[number]['value']
+export type AvatarStatus = 'online' | 'idle' | 'dnd' | 'offline' | 'invisible'
+
+export function backendStatusToAvatar(status?: string | null): AvatarStatus {
+  switch (status) {
+    case 'ONLINE':
+      return 'online'
+    case 'IDLE':
+      return 'idle'
+    case 'DO_NOT_DISTURB':
+      return 'dnd'
+    case 'OFFLINE':
+      return 'offline'
+    default:
+      return 'offline'
+  }
+}
+
+export function backendStatusLabel(status?: string | null): string {
+  return STATUS_OPTIONS.find((o) => o.value === status)?.label ?? 'Offline'
+}

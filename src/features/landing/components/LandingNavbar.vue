@@ -17,11 +17,11 @@ import ThemeToggle from '@/shared/components/ThemeToggle.vue'
     </nav>
     <div class="flex items-center gap-2">
       <ThemeToggle />
-      <RouterLink to="/servers/arcadium/midia">
-        <Button variant="ghost" size="sm">Abrir app</Button>
+      <RouterLink to="/login">
+        <Button variant="ghost" size="sm">Entrar</Button>
       </RouterLink>
-      <RouterLink to="/servers/arcadium/midia">
-        <Button size="sm">Baixar Hermes</Button>
+      <RouterLink to="/register">
+        <Button size="sm">Criar conta</Button>
       </RouterLink>
     </div>
   </header>
