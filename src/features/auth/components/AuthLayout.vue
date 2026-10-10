@@ -18,7 +18,7 @@ defineProps<{ title: string; subtitle: string }>()
         </p>
         <h2 class="mb-3 text-4xl font-extrabold tracking-tight">Onde sua comunidade vive.</h2>
         <p class="text-muted-foreground max-w-md">
-          Servidores, canais de voz e texto e mídia — entre para continuar a conversa no Arcadium.
+          Servidores, canais de voz e texto e mídia — entre para continuar a conversa.
         </p>
       </div>
       <p class="text-muted-foreground text-sm">Feito para gamers e criadores.</p>

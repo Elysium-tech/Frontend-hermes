@@ -3,11 +3,11 @@ import type { Message } from '@/features/chat/types/message.schema'
 import Avatar from '@/shared/components/ui/Avatar.vue'
 import Badge from '@/shared/components/ui/Badge.vue'
 
-defineProps<{ message: Message }>()
+defineProps<{ message: Message & { pending?: boolean } }>()
 </script>
 
 <template>
-  <div class="hover:bg-muted/50 group px-4 py-1">
+  <div class="hover:bg-muted/50 group px-4 py-1" :class="message.pending && 'opacity-60'">
     <div v-if="message.dateLabel" class="my-3 flex items-center gap-3">
       <div class="bg-border h-px flex-1" />
       <span class="text-muted-foreground text-[11px] font-semibold">{{ message.dateLabel }}</span>
@@ -31,6 +31,7 @@ defineProps<{ message: Message }>()
           <Badge v-if="message.isDev" variant="outline">DEV</Badge>
           <Badge v-for="b in message.badges" :key="b" variant="secondary">{{ b }}</Badge>
           <span class="text-muted-foreground text-[11px]">{{ message.timestamp }}</span>
+          <span v-if="message.pending" class="text-muted-foreground text-[11px] italic">enviando…</span>
         </p>
         <p v-for="(line, i) in message.content" :key="i" class="text-foreground/90 text-[15px] leading-snug">{{ line }}</p>
       </div>

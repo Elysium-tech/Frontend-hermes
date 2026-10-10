@@ -1,35 +1,340 @@
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import { chatService } from '@/features/chat/services/chat.mock'
+import { chatApi, mapBackendMessage, type BackendMessage } from '@/features/chat/services/chat.api'
+import {
+  disconnectChatSocket,
+  emitChatTyping,
+  ensureChatSocket,
+  joinChannel,
+  leaveChannel,
+  onChatAck,
+  onChatError,
+  onChatMessage,
+  onChatStatus,
+  onChatTyping,
+  sendChatMessage,
+  type ChatConnectionStatus,
+} from '@/features/chat/services/chat.socket'
 import type { Message } from '@/features/chat/types/message.schema'
 import { useAuthStore } from '@/features/auth/state/useAuthStore'
 
-export const useChatStore = defineStore('chat', () => {
-  const messages = ref<Message[]>([])
-  const loading = ref(false)
+export type ChatMessage = Message & {
+  clientMessageId?: string
+  pending?: boolean
+  channelId?: string
+}
 
-  async function load(channelId = 'midia') {
-    loading.value = true
-    messages.value = await chatService.listMessages(channelId)
-    loading.value = false
+function newClientId(): string {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID()
+  return `c-${Date.now()}-${Math.floor(Math.random() * 1e6)}`
+}
+
+let socketBound = false
+
+export const useChatStore = defineStore('chat', () => {
+  const byChannel = ref<Record<string, ChatMessage[]>>({})
+  const lastMessageId = ref<Record<string, string>>({})
+  const nextCursor = ref<Record<string, string | null>>({})
+  const pendingByClientId = ref<Record<string, string>>({})
+  const typingByChannel = ref<Record<string, string[]>>({})
+  const loading = ref(false)
+  const loadingMore = ref(false)
+  const sending = ref(false)
+  const error = ref('')
+  const activeChannelId = ref<string>('')
+  const connection = ref<ChatConnectionStatus>('disconnected')
+
+  const messages = computed<ChatMessage[]>(() => byChannel.value[activeChannelId.value] ?? [])
+  const typingUsers = computed<string[]>(() => typingByChannel.value[activeChannelId.value] ?? [])
+
+  function ensureChannel(channelId: string) {
+    if (!byChannel.value[channelId]) byChannel.value[channelId] = []
   }
 
-  function send(content: string) {
+  function confirmPending(channelId: string, clientMessageId: string, raw: BackendMessage) {
+    const tempId = pendingByClientId.value[clientMessageId]
+    const mapped = mapBackendMessage(raw)
+    ensureChannel(channelId)
+    const list = byChannel.value[channelId]
+    if (tempId) {
+      const idx = list.findIndex((m) => m.id === tempId)
+      const next: ChatMessage = { ...mapped, channelId, pending: false, clientMessageId }
+      if (idx >= 0) list[idx] = next
+      else list.push(next)
+      delete pendingByClientId.value[clientMessageId]
+    } else {
+      upsertIncoming(channelId, raw)
+    }
+    if (mapped.id) lastMessageId.value[channelId] = mapped.id
+  }
+
+  function bindSocketOnce() {
+    if (socketBound) return
+    socketBound = true
+    onChatStatus((s) => {
+      connection.value = s
+    })
+    onChatMessage((raw: BackendMessage) => {
+      const channelId = raw.channelId ?? activeChannelId.value
+      upsertIncoming(channelId, raw)
+    })
+    onChatAck((ack) => {
+      // Ack chega SOMENTE via callback do emit; valida ok + clientMessageId.
+      if (!ack.ok || !ack.clientMessageId) {
+        failPending(ack.clientMessageId, ack.error ?? 'Falha ao enviar mensagem')
+        return
+      }
+      const channelId = ack.message.channelId ?? activeChannelId.value
+      confirmPending(channelId, ack.clientMessageId, ack.message)
+    })
+    onChatError((err) => {
+      failPending(err.clientMessageId, err.error)
+    })
+    onChatTyping((info) => {
+      const list = typingByChannel.value[info.channelId] ?? []
+      if (!list.includes(info.user)) {
+        typingByChannel.value[info.channelId] = [...list, info.user]
+        setTimeout(() => {
+          typingByChannel.value[info.channelId] = (typingByChannel.value[info.channelId] ?? []).filter(
+            (u) => u !== info.user,
+          )
+        }, 3000)
+      }
+    })
+  }
+
+  function upsertIncoming(channelId: string, raw: BackendMessage) {
+    ensureChannel(channelId)
+    const mapped: ChatMessage = { ...mapBackendMessage(raw), channelId, pending: false }
+    // Se chegou eco da mensagem otimista, confirma o pendente.
+    if (raw.clientMessageId && pendingByClientId.value[raw.clientMessageId]) {
+      const tempId = pendingByClientId.value[raw.clientMessageId]
+      const list = byChannel.value[channelId]
+      const idx = list.findIndex((m) => m.id === tempId)
+      if (idx >= 0) list[idx] = { ...mapped, clientMessageId: raw.clientMessageId }
+      else list.push({ ...mapped, clientMessageId: raw.clientMessageId })
+      delete pendingByClientId.value[raw.clientMessageId]
+    } else {
+      const list = byChannel.value[channelId]
+      if (!list.some((m) => m.id === mapped.id)) list.push(mapped)
+    }
+    if (mapped.id) lastMessageId.value[channelId] = mapped.id
+  }
+
+  function failPending(clientMessageId: string, message?: string) {
+    if (message) error.value = message
+    markPendingFailed(clientMessageId)
+  }
+
+  function handleUnauthorized(status?: number) {
+    if (status === 401) {
+      const auth = useAuthStore()
+      auth.clearSession()
+      disconnectChatSocket()
+    }
+  }
+
+  async function load(channelId = ''): Promise<void> {
+    if (!channelId) {
+      error.value = 'Nenhum canal selecionado.'
+      return
+    }
+    activeChannelId.value = channelId
+    ensureChannel(channelId)
+    // Cache por canal: troca de canal usa histórico só se vazio.
+    if (byChannel.value[channelId].length > 0) return
+    loading.value = true
+    error.value = ''
+    const res = await chatApi.history(channelId, { limit: 50 })
+    loading.value = false
+    if (res.error) {
+      error.value = res.status === 404 ? 'Canal não encontrado ou sem acesso. Escolha outro canal.' : res.error
+      handleUnauthorized(res.status)
+      return
+    }
+    byChannel.value[channelId] = (res.messages as ChatMessage[]).map((m) => ({ ...m, channelId }))
+    nextCursor.value[channelId] = res.nextCursor ?? null
+    if (res.lastMessageId) lastMessageId.value[channelId] = res.lastMessageId
+  }
+
+  async function loadMore(channelId?: string): Promise<void> {
+    const id = channelId ?? activeChannelId.value
+    const cursor = nextCursor.value[id]
+    if (!cursor || loadingMore.value) return
+    loadingMore.value = true
+    const res = await chatApi.history(id, { limit: 50, cursor })
+    loadingMore.value = false
+    if (res.error) {
+      error.value = res.status === 404 ? 'Canal não encontrado ou sem acesso. Escolha outro canal.' : res.error
+      handleUnauthorized(res.status)
+      return
+    }
+    ensureChannel(id)
+    const incoming = (res.messages as ChatMessage[]).map((m) => ({ ...m, channelId: id }))
+    const existing = new Set(byChannel.value[id].map((m) => m.id))
+    byChannel.value[id] = [...incoming.filter((m) => !existing.has(m.id)), ...byChannel.value[id]]
+    nextCursor.value[id] = res.nextCursor ?? null
+  }
+
+  async function refresh(channelId?: string): Promise<void> {
+    const id = channelId ?? activeChannelId.value
+    byChannel.value[id] = []
+    nextCursor.value[id] = null
+    // Força reload ignorando o cache.
+    loading.value = true
+    error.value = ''
+    const res = await chatApi.history(id, { limit: 50 })
+    loading.value = false
+    if (res.error) {
+      error.value = res.status === 404 ? 'Canal não encontrado ou sem acesso. Escolha outro canal.' : res.error
+      handleUnauthorized(res.status)
+      return
+    }
+    byChannel.value[id] = (res.messages as ChatMessage[]).map((m) => ({ ...m, channelId: id }))
+    nextCursor.value[id] = res.nextCursor ?? null
+    if (res.lastMessageId) lastMessageId.value[id] = res.lastMessageId
+  }
+
+  async function setActive(channelId: string): Promise<void> {
+    if (!channelId) {
+      error.value = 'Nenhum canal selecionado.'
+      return
+    }
+    const prev = activeChannelId.value
+    if (prev && prev !== channelId) leaveChannel(prev)
+    activeChannelId.value = channelId
+    ensureChannel(channelId)
+    bindSocketOnce()
+    ensureChatSocket()
+    joinChannel(channelId)
+    await load(channelId)
+  }
+
+  function markPendingFailed(clientMessageId: string) {
+    const tempId = pendingByClientId.value[clientMessageId]
+    if (!tempId) return
+    const list = byChannel.value[activeChannelId.value] ?? []
+    const msg = list.find((m) => m.id === tempId)
+    if (msg) msg.pending = false
+    delete pendingByClientId.value[clientMessageId]
+  }
+
+  async function send(content: string, channelId?: string): Promise<boolean> {
+    const target = channelId ?? activeChannelId.value
+    const text = content.trim()
+    if (!text) return false
     const auth = useAuthStore()
+    bindSocketOnce()
+    ensureChannel(target)
+    error.value = ''
+
+    const clientMessageId = newClientId()
     const name = auth.displayName || 'Você'
     const fallback = auth.initials || name.slice(0, 2).toUpperCase()
-    messages.value.push({
-      id: `m-${Date.now()}`,
+    const tempId = `pending-${clientMessageId}`
+    const optimistic: ChatMessage = {
+      id: tempId,
       author: name,
       fallback,
-      content: [content],
+      content: [text],
       timestamp: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
       badges: [],
       isDev: true,
       isNew: false,
       reactions: [],
-    })
+      clientMessageId,
+      pending: true,
+      channelId: target,
+    }
+    byChannel.value[target].push(optimistic)
+    pendingByClientId.value[clientMessageId] = tempId
+    sending.value = true
+
+    // Timeout de ack: se não confirmar, tenta REST uma vez.
+    const ackTimeout = setTimeout(async () => {
+      if (!pendingByClientId.value[clientMessageId]) return
+      const res = await chatApi.sendRest(target, text, clientMessageId)
+      sending.value = false
+      if (!res.success) {
+        error.value = res.message
+        handleUnauthorized(res.status)
+        markPendingFailed(clientMessageId)
+        return
+      }
+      upsertIncoming(target, { ...res.body.message, channelId: target, clientMessageId })
+    }, 8000)
+
+    try {
+      ensureChatSocket()
+      joinChannel(target)
+      sendChatMessage({ channelId: target, content: text, clientMessageId })
+    } catch {
+      // Socket indisponível: cai direto no REST.
+      clearTimeout(ackTimeout)
+      const res = await chatApi.sendRest(target, text, clientMessageId)
+      sending.value = false
+      if (!res.success) {
+        error.value = res.message
+        handleUnauthorized(res.status)
+        markPendingFailed(clientMessageId)
+        return false
+      }
+      upsertIncoming(target, { ...res.body.message, channelId: target, clientMessageId })
+      return true
+    }
+
+    // Libera "enviando" quando o ack chegar; o timeout de 8s faz fallback REST.
+    const releaseIfAcked = setInterval(() => {
+      if (!pendingByClientId.value[clientMessageId]) {
+        clearTimeout(ackTimeout)
+        clearInterval(releaseIfAcked)
+        sending.value = false
+      }
+    }, 500)
+    return true
   }
 
-  return { messages, loading, load, send }
+  async function sendActive(content: string): Promise<boolean> {
+    return send(content, activeChannelId.value)
+  }
+
+  function notifyTyping(channelId?: string) {
+    emitChatTyping(channelId ?? activeChannelId.value)
+  }
+
+  function resetChat() {
+    byChannel.value = {}
+    lastMessageId.value = {}
+    nextCursor.value = {}
+    pendingByClientId.value = {}
+    typingByChannel.value = {}
+    error.value = ''
+    loading.value = false
+    loadingMore.value = false
+    sending.value = false
+  }
+
+  return {
+    byChannel,
+    messages,
+    loading,
+    loadingMore,
+    sending,
+    error,
+    activeChannelId,
+    connection,
+    lastMessageId,
+    nextCursor,
+    pendingByClientId,
+    typingUsers,
+    typingByChannel,
+    load,
+    loadMore,
+    refresh,
+    setActive,
+    send,
+    sendActive,
+    notifyTyping,
+    resetChat,
+  }
 })

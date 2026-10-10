@@ -88,7 +88,7 @@ watch(
         Hermes
       </RouterLink>
       <div class="flex items-center gap-2">
-        <RouterLink to="/servers/arcadium/midia">
+        <RouterLink to="/servers">
           <Button variant="ghost" size="sm">Abrir app</Button>
         </RouterLink>
         <RouterLink to="/profile/me">

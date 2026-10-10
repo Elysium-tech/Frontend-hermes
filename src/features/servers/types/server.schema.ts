@@ -31,3 +31,60 @@ export type Channel = z.infer<typeof ChannelSchema>
 export type ChannelGroup = z.infer<typeof ChannelGroupSchema>
 export type Guild = z.infer<typeof GuildSchema>
 export type Server = z.infer<typeof ServerSchema>
+
+// Contrato real do backend: GET /guilds.
+export interface BackendChannel {
+  id: string
+  name: string
+  topic?: string | null
+  type?: string
+}
+
+export interface BackendGuild {
+  id: string
+  name: string
+  description?: string | null
+  iconUrl?: string | null
+  ownerId?: string
+  channels: BackendChannel[]
+}
+
+export const CreateGuildSchema = z.object({
+  name: z.string().min(2, 'Nome deve ter no mínimo 2 caracteres').max(50, 'Nome deve ter no máximo 50 caracteres'),
+  description: z.string().max(200, 'Descrição deve ter no máximo 200 caracteres').optional().or(z.literal('')),
+})
+
+export type CreateGuildInput = z.infer<typeof CreateGuildSchema>
+
+export function guildShort(name: string): string {
+  const m = name.trim().match(/[A-Za-z0-9]/)
+  return (m ? m[0] : 'H').toUpperCase()
+}
+
+function channelIcon(type?: string): string {
+  return type === 'VOICE' ? 'volume' : 'hash'
+}
+
+export function backendGuildToGuild(dto: BackendGuild, active: boolean): Guild {
+  return { id: dto.id, name: dto.name, short: guildShort(dto.name), active }
+}
+
+export function backendGuildToServer(dto: BackendGuild): Server {
+  return {
+    id: dto.id,
+    name: dto.name,
+    groups: [
+      {
+        id: 'channels',
+        label: dto.channels.length ? 'CANAIS' : '',
+        channels: dto.channels.map((c) => ({
+          id: c.id,
+          name: c.name,
+          icon: channelIcon(c.type),
+          topic: c.topic ?? undefined,
+          unread: false,
+        })),
+      },
+    ],
+  }
+}

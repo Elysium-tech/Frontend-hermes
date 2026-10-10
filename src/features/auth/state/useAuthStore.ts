@@ -8,7 +8,9 @@ export const useAuthStore = defineStore('auth', () => {
   const user = ref<User | null>(null)
   const loading = ref(false)
   const initializing = ref(false)
+  const initialized = ref(false)
   const error = ref('')
+  let initPromise: Promise<void> | null = null
 
   const isAuthenticated = computed(() => user.value !== null)
   const displayName = computed(() => user.value?.displayName ?? '')
@@ -27,13 +29,25 @@ export const useAuthStore = defineStore('auth', () => {
     localStorage.removeItem(TOKEN_STORAGE_KEY)
   }
 
-  async function init() {
-    if (!localStorage.getItem(TOKEN_STORAGE_KEY)) return
-    initializing.value = true
-    const res = await authService.me()
-    if (res.success) user.value = res.body
-    else clearSession()
-    initializing.value = false
+  async function init(): Promise<void> {
+    if (initialized.value) return
+    if (initPromise) return initPromise
+    initPromise = (async () => {
+      if (!localStorage.getItem(TOKEN_STORAGE_KEY)) {
+        initialized.value = true
+        return
+      }
+      initializing.value = true
+      try {
+        const res = await authService.me()
+        if (res.success) user.value = res.body
+        else clearSession()
+      } finally {
+        initializing.value = false
+        initialized.value = true
+      }
+    })()
+    return initPromise
   }
 
   async function login(input: LoginInput): Promise<boolean> {
@@ -46,6 +60,7 @@ export const useAuthStore = defineStore('auth', () => {
       return false
     }
     setSession(res.body)
+    initialized.value = true
     return true
   }
 
@@ -59,12 +74,14 @@ export const useAuthStore = defineStore('auth', () => {
       return false
     }
     setSession(res.body)
+    initialized.value = true
     return true
   }
 
   async function logout() {
     await authService.logout()
     clearSession()
+    initialized.value = true
   }
 
   function applyMe(updated: User) {
@@ -75,6 +92,7 @@ export const useAuthStore = defineStore('auth', () => {
     user,
     loading,
     initializing,
+    initialized,
     error,
     isAuthenticated,
     displayName,

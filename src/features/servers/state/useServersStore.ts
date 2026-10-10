@@ -1,24 +1,124 @@
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import { serverService } from '@/features/servers/services/server.mock'
-import type { Guild, Server } from '@/features/servers/types/server.schema'
+import { serverApi } from '@/features/servers/services/server.api'
+import {
+  backendGuildToGuild,
+  backendGuildToServer,
+  type BackendGuild,
+  type CreateGuildInput,
+  type Guild,
+  type Server,
+} from '@/features/servers/types/server.schema'
+import { useAuthStore } from '@/features/auth/state/useAuthStore'
 
 export const useServersStore = defineStore('servers', () => {
-  const guilds = ref<Guild[]>([])
-  const server = ref<Server | null>(null)
-  const activeChannelId = ref('midia')
+  const rawGuilds = ref<BackendGuild[]>([])
+  const activeGuildId = ref('')
+  const activeChannelId = ref('')
   const loading = ref(false)
+  const creating = ref(false)
+  const error = ref('')
 
-  async function load(serverId = 'arcadium') {
+  const guilds = computed<Guild[]>(() =>
+    rawGuilds.value.map((g) => backendGuildToGuild(g, g.id === activeGuildId.value)),
+  )
+  const server = computed<Server | null>(() => {
+    const dto = rawGuilds.value.find((g) => g.id === activeGuildId.value)
+    return dto ? backendGuildToServer(dto) : null
+  })
+
+  function handleUnauthorized(status?: number) {
+    if (status === 401) {
+      useAuthStore().clearSession()
+    }
+  }
+
+  function firstChannelOf(guildId: string): string {
+    return rawGuilds.value.find((g) => g.id === guildId)?.channels[0]?.id ?? ''
+  }
+
+  function resolveIds(
+    routeGuildId?: string,
+    routeChannelId?: string,
+  ): { guildId: string; channelId: string } | null {
+    if (!rawGuilds.value.length) return null
+    const guild = rawGuilds.value.find((g) => g.id === routeGuildId) ?? rawGuilds.value[0]
+    const channel =
+      guild.channels.find((c) => c.id === routeChannelId) ?? guild.channels[0]
+    return { guildId: guild.id, channelId: channel?.id ?? '' }
+  }
+
+  async function refresh(): Promise<void> {
     loading.value = true
-    guilds.value = await serverService.listGuilds()
-    server.value = await serverService.getServer(serverId)
+    error.value = ''
+    const res = await serverApi.listGuilds()
     loading.value = false
+    if (!res.success) {
+      error.value = res.message
+      handleUnauthorized(res.status)
+      return
+    }
+    rawGuilds.value = res.body
+    if (activeGuildId.value && !rawGuilds.value.some((g) => g.id === activeGuildId.value)) {
+      activeGuildId.value = ''
+      activeChannelId.value = ''
+    }
+  }
+
+  /** Compat: carrega a lista e opcionalmente seleciona um guild. */
+  async function load(guildId?: string): Promise<void> {
+    await refresh()
+    if (guildId && rawGuilds.value.some((g) => g.id === guildId)) {
+      selectGuild(guildId)
+    }
+  }
+
+  function selectGuild(id: string) {
+    activeGuildId.value = id
+    const current = activeChannelId.value
+    const guild = rawGuilds.value.find((g) => g.id === id)
+    if (guild && current && !guild.channels.some((c) => c.id === current)) {
+      activeChannelId.value = guild.channels[0]?.id ?? ''
+    }
+    if (!activeChannelId.value) {
+      activeChannelId.value = firstChannelOf(id)
+    }
   }
 
   function selectChannel(id: string) {
     activeChannelId.value = id
   }
 
-  return { guilds, server, activeChannelId, loading, load, selectChannel }
+  async function createGuild(input: CreateGuildInput): Promise<BackendGuild | null> {
+    creating.value = true
+    error.value = ''
+    const res = await serverApi.createGuild(input)
+    creating.value = false
+    if (!res.success) {
+      error.value = res.message
+      handleUnauthorized(res.status)
+      return null
+    }
+    rawGuilds.value = [...rawGuilds.value, res.body]
+    selectGuild(res.body.id)
+    return res.body
+  }
+
+  return {
+    rawGuilds,
+    guilds,
+    server,
+    activeGuildId,
+    activeChannelId,
+    loading,
+    creating,
+    error,
+    refresh,
+    load,
+    selectGuild,
+    selectChannel,
+    createGuild,
+    resolveIds,
+    firstChannelOf,
+  }
 })

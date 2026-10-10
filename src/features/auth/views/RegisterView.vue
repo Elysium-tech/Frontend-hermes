@@ -29,7 +29,7 @@ async function submit() {
   }
   const ok = await auth.register(parsed.data)
   if (ok) {
-    const next = typeof route.query.next === 'string' ? route.query.next : '/servers/arcadium/midia'
+    const next = typeof route.query.next === 'string' ? route.query.next : '/servers'
     router.push(next)
   }
 }
