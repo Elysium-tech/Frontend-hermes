@@ -121,6 +121,13 @@ async function onCreateGuild(input: CreateGuildInput) {
   showCreate.value = false
   router.push(`/servers/${dto.id}/${dto.channels[0]?.id ?? ''}`)
 }
+
+function startCall() {
+  const gid = servers.activeGuildId
+  const cid = chat.activeChannelId
+  if (!gid || !cid) return
+  router.push(`/calls/${gid}/${cid}`)
+}
 </script>
 
 <template>
@@ -176,6 +183,7 @@ async function onCreateGuild(input: CreateGuildInput) {
         :channel-name="activeChannel?.name ?? 'canal'"
         :topic="activeChannel?.topic ?? ''"
         @toggle-members="showMembers = !showMembers"
+        @start-call="startCall"
       />
       <div
         class="border-border text-muted-foreground border-b px-4 py-1 text-[11px]"
