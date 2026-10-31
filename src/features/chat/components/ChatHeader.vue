@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { Hash, Bell, Pin, Users } from '@lucide/vue'
+import { Hash, Bell, Pin, Users, Phone } from '@lucide/vue'
 import ThemeToggle from '@/shared/components/ThemeToggle.vue'
 import Input from '@/shared/components/ui/Input.vue'
 
 defineProps<{ channelName: string; topic?: string }>()
-const emit = defineEmits<{ (e: 'toggle-members'): void }>()
+const emit = defineEmits<{ (e: 'toggle-members'): void; (e: 'start-call'): void }>()
 </script>
 
 <template>
@@ -15,6 +15,9 @@ const emit = defineEmits<{ (e: 'toggle-members'): void }>()
     <div class="text-muted-foreground ml-auto flex items-center gap-1">
       <Bell class="hover:text-foreground h-5 w-5 cursor-pointer" />
       <Pin class="hover:text-foreground h-5 w-5 cursor-pointer" />
+      <button class="hover:text-foreground cursor-pointer" aria-label="Iniciar chamada" @click="emit('start-call')">
+        <Phone class="h-5 w-5" />
+      </button>
       <button class="hover:text-foreground cursor-pointer" @click="emit('toggle-members')">
         <Users class="h-5 w-5" />
       </button>
