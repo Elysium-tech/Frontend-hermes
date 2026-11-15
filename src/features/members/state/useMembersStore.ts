@@ -1,24 +1,43 @@
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { membersApi } from '@/features/members/services/members.api'
-import { mapBackendMembers, type MemberGroup } from '@/features/members/types/member.schema'
+import {
+  groupMembers,
+  mapBackendMemberList,
+  presenceFromStatus,
+  type Member,
+} from '@/features/members/types/member.schema'
+import { onChatPresence } from '@/features/chat/services/chat.socket'
 import { useAuthStore } from '@/features/auth/state/useAuthStore'
 
 export const useMembersStore = defineStore('members', () => {
-  const groups = ref<MemberGroup[]>([])
+  const members = ref<Member[]>([])
+  const groups = computed(() => groupMembers(members.value))
   const loading = ref(false)
   const error = ref('')
   const activeChannelId = ref('')
+  let presenceBound = false
+
+  function bindPresence() {
+    if (presenceBound) return
+    presenceBound = true
+    onChatPresence((update) => {
+      const member = members.value.find((item) => item.id === update.userId)
+      if (!member) return
+      member.presence = presenceFromStatus(update.status)
+    })
+  }
 
   async function load(channelId: string) {
     if (!channelId) {
-      groups.value = []
+      members.value = []
       activeChannelId.value = ''
       return
     }
     activeChannelId.value = channelId
     loading.value = true
     error.value = ''
+    bindPresence()
     const res = await membersApi.listByChannel(channelId)
     loading.value = false
     if (!res.success) {
@@ -26,8 +45,8 @@ export const useMembersStore = defineStore('members', () => {
       if (res.status === 401) useAuthStore().clearSession()
       return
     }
-    groups.value = mapBackendMembers(res.body.members)
+    members.value = mapBackendMemberList(res.body.members)
   }
 
-  return { groups, loading, error, activeChannelId, load }
+  return { members, groups, loading, error, activeChannelId, load }
 })

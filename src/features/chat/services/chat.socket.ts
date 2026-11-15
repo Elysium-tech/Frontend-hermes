@@ -11,6 +11,7 @@ export const ChatEvents = {
   send: 'message:send',
   message: 'message:new',
   typing: 'typing',
+  presence: 'presence:update',
 } as const
 
 export interface SendPayload {
@@ -32,11 +33,18 @@ export interface ChatSendError {
   error: string
 }
 
+export interface PresenceUpdate {
+  userId: string
+  status: string
+  lastSeenAt: string | null
+}
+
 type StatusListener = (s: ChatConnectionStatus) => void
 type MessageListener = (msg: BackendMessage) => void
 type AckListener = (ack: ChatAck) => void
 type ErrorListener = (err: ChatSendError) => void
 type TypingListener = (info: { channelId: string; user: string }) => void
+type PresenceListener = (update: PresenceUpdate) => void
 
 let socket: Socket | null = null
 let status: ChatConnectionStatus = 'disconnected'
@@ -45,6 +53,7 @@ const messageListeners = new Set<MessageListener>()
 const ackListeners = new Set<AckListener>()
 const errorListeners = new Set<ErrorListener>()
 const typingListeners = new Set<TypingListener>()
+const presenceListeners = new Set<PresenceListener>()
 
 function resolveUrl(): string {
   const env = import.meta.env as Record<string, string | undefined>
@@ -91,6 +100,11 @@ export function onChatTyping(cb: TypingListener): () => void {
   return () => typingListeners.delete(cb)
 }
 
+export function onChatPresence(cb: PresenceListener): () => void {
+  presenceListeners.add(cb)
+  return () => presenceListeners.delete(cb)
+}
+
 function bindSocket(s: Socket) {
   s.on('connect', () => setStatus('connected'))
   s.on('disconnect', () => setStatus('disconnected'))
@@ -100,6 +114,9 @@ function bindSocket(s: Socket) {
   })
   s.on(ChatEvents.typing, (info: { channelId: string; user: string }) => {
     typingListeners.forEach((cb) => cb(info))
+  })
+  s.on(ChatEvents.presence, (update: PresenceUpdate) => {
+    presenceListeners.forEach((cb) => cb(update))
   })
 }
 

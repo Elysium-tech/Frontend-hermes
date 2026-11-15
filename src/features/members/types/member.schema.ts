@@ -88,8 +88,8 @@ function groupBy(members: Member[], keyOf: (m: Member) => string, labelOf: (key:
   }))
 }
 
-export function mapBackendMembers(members: BackendMember[]): MemberGroup[] {
-  const mapped: Member[] = members.map((m) => {
+export function mapBackendMemberList(members: BackendMember[]): Member[] {
+  return members.map((m) => {
     const name = m.displayName || m.username || m.userId
     const role = (m.role || 'MEMBER').toUpperCase()
     return {
@@ -102,13 +102,15 @@ export function mapBackendMembers(members: BackendMember[]): MemberGroup[] {
       fallback: initialsOf(name),
     }
   })
+}
 
-  const hasPresence = members.some((m) => Boolean(m.status))
+export function groupMembers(members: Member[]): MemberGroup[] {
+  const hasPresence = members.some((member) => Boolean(member.presence))
   if (hasPresence) {
     const order = new Map(PRESENCE_ORDER.map((presence, index) => [presence, index]))
     return groupBy(
-      mapped,
-      (m) => m.presence ?? 'offline',
+      members,
+      (member) => member.presence ?? 'offline',
       (presence) => PRESENCE_LABELS[presence as Presence] ?? presence,
     )
       .filter((group) => group.members.length > 0)
@@ -117,8 +119,12 @@ export function mapBackendMembers(members: BackendMember[]): MemberGroup[] {
 
   const order = new Map(ROLE_ORDER.map((role, index) => [role, index]))
   return groupBy(
-    mapped,
-    (m) => m.role ?? 'MEMBER',
+    members,
+    (member) => member.role ?? 'MEMBER',
     (role) => roleLabel(role),
   ).sort((a, b) => (order.get(a.id) ?? 99) - (order.get(b.id) ?? 99))
+}
+
+export function mapBackendMembers(members: BackendMember[]): MemberGroup[] {
+  return groupMembers(mapBackendMemberList(members))
 }
