@@ -1,48 +1,137 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { Plus, Gift, ImagePlus, Sticker, Smile, Gamepad2 } from '@lucide/vue'
+import { computed, nextTick, ref } from 'vue'
+import { ArrowUp, Loader2, X } from '@lucide/vue'
 import { ChatInputSchema } from '@/features/chat/types/message.schema'
 
-const props = defineProps<{ channelName: string; disabled?: boolean; sending?: boolean }>()
-const emit = defineEmits<{ (e: 'send', content: string): void; (e: 'typing'): void }>()
+const props = defineProps<{
+  channelName: string
+  disabled?: boolean
+  sending?: boolean
+  replyTo?: { author: string; excerpt: string } | null
+  typingUsers?: string[]
+}>()
+
+const emit = defineEmits<{
+  (e: 'send', content: string): void
+  (e: 'typing'): void
+  (e: 'cancel-reply'): void
+}>()
 
 const draft = ref('')
 const error = ref('')
+const field = ref<HTMLTextAreaElement | null>(null)
+let lastTyping = 0
+
+const typingText = computed(() => {
+  const users = props.typingUsers ?? []
+  if (!users.length) return ''
+  if (users.length === 1) return `${users[0]} está digitando...`
+  return `${users.slice(0, 2).join(', ')} estão digitando...`
+})
+
+const canSend = computed(() => Boolean(draft.value.trim()) && !props.disabled && !props.sending)
+
+function resize() {
+  const element = field.value
+  if (!element) return
+  element.style.height = 'auto'
+  element.style.height = `${Math.min(element.scrollHeight, 160)}px`
+}
+
+function onInput() {
+  resize()
+  const now = Date.now()
+  if (now - lastTyping > 2000) {
+    lastTyping = now
+    emit('typing')
+  }
+}
 
 function submit() {
-  if (props.disabled || props.sending) return
+  if (!canSend.value) return
   const parsed = ChatInputSchema.safeParse({ content: draft.value.trim() })
   if (!parsed.success) {
-    error.value = parsed.error.issues[0]?.message ?? 'Inválido'
+    error.value = parsed.error.issues[0]?.message ?? 'Mensagem inválida'
     return
   }
   error.value = ''
-  emit('send', parsed.data.content)
+  const mention = props.replyTo ? `@${props.replyTo.author} ` : ''
+  const content =
+    props.replyTo && !parsed.data.content.startsWith(mention.trim())
+      ? `${mention}${parsed.data.content}`
+      : parsed.data.content
+  emit('send', content)
   draft.value = ''
+  emit('cancel-reply')
+  void nextTick(resize)
 }
+
+function onKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return
+  event.preventDefault()
+  submit()
+}
+
+function focus() {
+  field.value?.focus()
+}
+
+defineExpose({ focus })
 </script>
 
 <template>
-  <div class="bg-background px-4 pb-5">
-    <form class="bg-muted flex items-center gap-2 rounded-lg px-3 py-2.5" @submit.prevent="submit">
-      <button type="button" class="bg-muted-foreground/20 text-foreground hover:bg-muted-foreground/30 flex h-6 w-6 items-center justify-center rounded-full text-lg leading-none">
-        <Plus class="h-4 w-4" />
+  <div class="shrink-0 px-3 pt-1 pb-3 sm:px-4 sm:pb-4">
+    <p class="text-muted-foreground h-4 px-1 text-[11px]" aria-live="polite">{{ typingText }}</p>
+
+    <div
+      v-if="replyTo"
+      class="border-border bg-muted/60 flex items-center gap-2 rounded-t-lg border border-b-0 px-3 py-1.5"
+    >
+      <div class="min-w-0 flex-1 border-l-2 border-brand pl-2">
+        <p class="text-brand-text text-[11px] font-semibold">Respondendo a {{ replyTo.author }}</p>
+        <p class="text-muted-foreground truncate text-[11px]">{{ replyTo.excerpt }}</p>
+      </div>
+      <button
+        type="button"
+        class="focus-brand text-muted-foreground hover:bg-accent hover:text-foreground flex h-7 w-7 shrink-0 items-center justify-center rounded-md"
+        aria-label="Cancelar resposta"
+        @click="emit('cancel-reply')"
+      >
+        <X class="h-4 w-4" />
       </button>
-      <input
+    </div>
+
+    <form
+      class="border-border bg-muted/50 focus-within:border-brand/50 focus-within:ring-brand/15 flex items-end gap-2 border px-2 py-1.5 transition-colors focus-within:ring-2"
+      :class="replyTo ? 'rounded-b-xl rounded-t-none' : 'rounded-xl'"
+      @submit.prevent="submit"
+    >
+      <textarea
+        ref="field"
         v-model="draft"
+        rows="1"
+        maxlength="2000"
         :disabled="disabled"
         :placeholder="`Conversar em #${channelName}`"
-        class="text-foreground placeholder:text-muted-foreground flex-1 bg-transparent text-[14px] outline-none disabled:opacity-50"
-        @input="emit('typing')"
+        :aria-label="`Mensagem para #${channelName}`"
+        class="text-foreground placeholder:text-muted-foreground max-h-40 min-h-9 flex-1 resize-none bg-transparent px-1 py-2 text-[14px] leading-snug outline-none disabled:cursor-not-allowed disabled:opacity-50"
+        @input="onInput"
+        @keydown="onKeydown"
       />
-      <div class="text-muted-foreground flex items-center gap-3">
-        <Gift class="hover:text-foreground h-5 w-5 cursor-pointer" />
-        <ImagePlus class="hover:text-foreground h-5 w-5 cursor-pointer" />
-        <Sticker class="hover:text-foreground h-5 w-5 cursor-pointer" />
-        <Smile class="hover:text-foreground h-5 w-5 cursor-pointer" />
-        <Gamepad2 class="hover:text-foreground h-5 w-5 cursor-pointer" />
-      </div>
+      <span v-if="draft.length > 1800" class="text-muted-foreground pb-2 text-[10px]">
+        {{ draft.length }}/2000
+      </span>
+      <button
+        type="submit"
+        :disabled="!canSend"
+        class="bg-primary text-primary-foreground hover:bg-primary/90 focus-brand mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors disabled:bg-muted disabled:text-muted-foreground disabled:opacity-70"
+        :aria-label="sending ? 'Enviando mensagem' : 'Enviar mensagem'"
+      >
+        <Loader2 v-if="sending" class="h-4 w-4 animate-spin" />
+        <ArrowUp v-else class="h-4 w-4" />
+      </button>
     </form>
-    <p v-if="error" class="text-destructive mt-1 text-xs">{{ error }}</p>
+
+    <p v-if="error" class="text-destructive mt-1 px-1 text-xs">{{ error }}</p>
   </div>
 </template>

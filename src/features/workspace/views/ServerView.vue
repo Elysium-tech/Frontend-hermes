@@ -1,14 +1,25 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useMediaQuery } from '@vueuse/core'
+import { Hash, MessageSquare, Plus } from '@lucide/vue'
 import GuildRail from '@/features/servers/components/GuildRail.vue'
 import ChannelSidebar from '@/features/servers/components/ChannelSidebar.vue'
 import CreateGuildForm from '@/features/servers/components/CreateGuildForm.vue'
-import type { CreateGuildInput } from '@/features/servers/types/server.schema'
+import CreateChannelForm from '@/features/servers/components/CreateChannelForm.vue'
+import type {
+  CreateChannelInput,
+  CreateGuildInput,
+} from '@/features/servers/types/server.schema'
 import ChatHeader from '@/features/chat/components/ChatHeader.vue'
 import MessageList from '@/features/chat/components/MessageList.vue'
 import ChatInput from '@/features/chat/components/ChatInput.vue'
 import MemberList from '@/features/members/components/MemberList.vue'
+import Modal from '@/shared/components/ui/Modal.vue'
+import Card from '@/shared/components/ui/Card.vue'
+import Button from '@/shared/components/ui/Button.vue'
+import EmptyState from '@/shared/components/ui/EmptyState.vue'
+import HermesLogo from '@/shared/components/HermesLogo.vue'
 import { useServersStore } from '@/features/servers/state/useServersStore'
 import { useChatStore } from '@/features/chat/state/useChatStore'
 import { useMembersStore } from '@/features/members/state/useMembersStore'
@@ -22,29 +33,40 @@ const servers = useServersStore()
 const chat = useChatStore()
 const members = useMembersStore()
 const auth = useAuthStore()
-const showMembers = ref(true)
-const initializing = ref(true)
-const showCreate = ref(false)
 
-const routeServerId = computed(() => (props.serverId as string | undefined) ?? (route.params.serverId as string | undefined))
-const routeChannelId = computed(() => (props.channelId as string | undefined) ?? (route.params.channelId as string | undefined))
+const isDesktop = useMediaQuery('(min-width: 1024px)')
+const showMembers = ref(true)
+const drawer = ref<'channels' | 'members' | null>(null)
+const showCreateGuild = ref(false)
+const showCreateChannel = ref(false)
+const replyTo = ref<{ author: string; excerpt: string } | null>(null)
+const composer = ref<{ focus: () => void } | null>(null)
+const initializing = ref(true)
+
+const routeServerId = computed(
+  () => (props.serverId as string | undefined) ?? (route.params.serverId as string | undefined),
+)
+const routeChannelId = computed(
+  () => (props.channelId as string | undefined) ?? (route.params.channelId as string | undefined),
+)
 
 const hasGuilds = computed(() => servers.rawGuilds.length > 0)
 const hasChannel = computed(() => Boolean(servers.activeChannelId))
-const activeGuildDto = computed(() => servers.rawGuilds.find((g) => g.id === servers.activeGuildId))
-const canShare = computed(
+const activeGuildDto = computed(() =>
+  servers.rawGuilds.find((guild) => guild.id === servers.activeGuildId),
+)
+const canManage = computed(
   () => Boolean(activeGuildDto.value?.ownerId) && activeGuildDto.value?.ownerId === auth.user?.id,
 )
-
 const activeChannel = computed(() =>
-  servers.server?.groups.flatMap((g) => g.channels).find((c) => c.id === servers.activeChannelId),
+  servers.server?.groups
+    .flatMap((group) => group.channels)
+    .find((channel) => channel.id === servers.activeChannelId),
 )
-
-const connectionLabel = computed(() => {
-  if (chat.connection === 'connected') return 'ao vivo'
-  if (chat.connection === 'error') return 'erro de conexão — tentando reconectar'
-  return 'desconectado — tentando reconectar'
-})
+const hasMoreMessages = computed(() => Boolean(chat.nextCursor[chat.activeChannelId]))
+const membersOpen = computed(() =>
+  isDesktop.value ? showMembers.value : drawer.value === 'members',
+)
 
 async function activate(guildId: string, channelId: string) {
   servers.selectGuild(guildId)
@@ -53,7 +75,6 @@ async function activate(guildId: string, channelId: string) {
   await Promise.all([chat.setActive(channelId), members.load(channelId)])
 }
 
-// Resolve ids da rota contra dados reais; redireciona se ausente/inexistente.
 function resolveOrRedirect(): { guildId: string; channelId: string } | null {
   const resolved = servers.resolveIds(routeServerId.value, routeChannelId.value)
   if (!resolved) return null
@@ -77,7 +98,12 @@ async function init() {
 
 onMounted(init)
 
+watch(isDesktop, (desktop) => {
+  if (desktop) drawer.value = null
+})
+
 watch([routeServerId, routeChannelId], async () => {
+  drawer.value = null
   if (initializing.value || !servers.rawGuilds.length) return
   const resolved = servers.resolveIds(routeServerId.value, routeChannelId.value)
   if (!resolved) return
@@ -90,17 +116,30 @@ watch([routeServerId, routeChannelId], async () => {
 })
 
 function onSelectChannel(id: string) {
+  drawer.value = null
   if (id === chat.activeChannelId) return
   router.push(`/servers/${servers.activeGuildId}/${id}`)
 }
 
 function onSelectGuild(id: string) {
+  drawer.value = null
   if (id === servers.activeGuildId) return
   router.push(`/servers/${id}/${servers.firstChannelOf(id)}`)
 }
 
+function onJoinVoice(id: string) {
+  drawer.value = null
+  servers.selectChannel(id)
+  if (servers.activeGuildId) router.push(`/calls/${servers.activeGuildId}/${id}`)
+}
+
 async function onSend(content: string) {
   await chat.sendActive(content)
+}
+
+function onReply(payload: { author: string; excerpt: string }) {
+  replyTo.value = payload
+  composer.value?.focus()
 }
 
 function onTyping() {
@@ -115,97 +154,230 @@ function retryServers() {
   void init()
 }
 
+function toggleMembers() {
+  if (isDesktop.value) {
+    showMembers.value = !showMembers.value
+    return
+  }
+  drawer.value = drawer.value === 'members' ? null : 'members'
+}
+
+function openCreateChannel() {
+  drawer.value = null
+  showCreateChannel.value = true
+}
+
 async function onCreateGuild(input: CreateGuildInput) {
   const dto = await servers.createGuild(input)
   if (!dto) return
-  showCreate.value = false
+  showCreateGuild.value = false
   router.push(`/servers/${dto.id}/${dto.channels[0]?.id ?? ''}`)
 }
 
+async function onCreateChannel(input: CreateChannelInput) {
+  if (!servers.activeGuildId) return
+  const channel = await servers.createChannel(servers.activeGuildId, input)
+  if (!channel) return
+  showCreateChannel.value = false
+  router.push(`/servers/${servers.activeGuildId}/${channel.id}`)
+}
+
 function startCall() {
-  const gid = servers.activeGuildId
-  const cid = chat.activeChannelId
-  if (!gid || !cid) return
-  router.push(`/calls/${gid}/${cid}`)
+  const guildId = servers.activeGuildId
+  const channelId = chat.activeChannelId
+  if (!guildId || !channelId) return
+  router.push(`/calls/${guildId}/${channelId}`)
 }
 </script>
 
 <template>
-  <div class="bg-background text-foreground flex h-screen overflow-hidden">
+  <div class="bg-background text-foreground flex h-dvh overflow-hidden">
     <GuildRail
       :guilds="servers.guilds"
       :active-guild-id="servers.activeGuildId"
       @select="onSelectGuild"
-      @create="showCreate = true"
+      @create="showCreateGuild = true"
     />
+
     <ChannelSidebar
       :server="servers.server"
       :active-channel-id="servers.activeChannelId"
       :loading="servers.loading"
       :guild-id="servers.activeGuildId"
-      :can-share="canShare"
+      :can-share="canManage"
+      :can-manage="canManage"
       @select="onSelectChannel"
+      @join-voice="onJoinVoice"
+      @create-channel="openCreateChannel"
     />
 
-    <main v-if="initializing || servers.loading" class="bg-background flex min-w-0 flex-1 items-center justify-center">
-      <p class="text-muted-foreground text-sm">Carregando workspace...</p>
+    <main
+      v-if="initializing || (servers.loading && !hasGuilds)"
+      class="bg-background flex min-w-0 flex-1 flex-col"
+    >
+      <div class="border-border flex h-14 items-center gap-3 border-b px-4">
+        <div class="bg-muted h-4 w-32 animate-pulse rounded" />
+      </div>
+      <div class="space-y-4 px-4 py-6">
+        <div v-for="i in 6" :key="i" class="flex animate-pulse gap-3">
+          <div class="bg-muted h-10 w-10 shrink-0 rounded-full" />
+          <div class="flex-1 space-y-2">
+            <div class="bg-muted h-3 w-40 rounded" />
+            <div class="bg-muted h-3 w-2/3 rounded" />
+          </div>
+        </div>
+      </div>
     </main>
 
     <main
       v-else-if="servers.error && !hasGuilds"
       class="bg-background flex min-w-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center"
     >
-      <p class="text-destructive text-sm">{{ servers.error }}</p>
-      <button class="font-semibold underline" @click="retryServers">Tentar de novo</button>
+      <EmptyState
+        :icon="MessageSquare"
+        title="Não foi possível carregar seus servidores"
+        :description="servers.error"
+      >
+        <Button variant="outline" @click="retryServers">Tentar de novo</Button>
+      </EmptyState>
     </main>
 
     <main
-      v-else-if="!hasGuilds || showCreate"
-      class="bg-background flex min-w-0 flex-1 flex-col items-center justify-center gap-4 p-6"
+      v-else-if="!hasGuilds"
+      class="bg-background flex min-w-0 flex-1 flex-col items-center justify-center gap-5 p-6"
     >
-      <div v-if="!hasGuilds && !showCreate" class="max-w-md text-center">
-        <h1 class="mb-2 text-2xl font-extrabold">Você ainda não tem servidores</h1>
-        <p class="text-muted-foreground text-sm">Crie o primeiro para começar a conversar com sua comunidade.</p>
-      </div>
-      <CreateGuildForm :loading="servers.creating" :server-error="servers.error" @submit="onCreateGuild" />
-      <button v-if="hasGuilds" class="text-muted-foreground text-sm underline" @click="showCreate = false">
-        Voltar
-      </button>
+      <HermesLogo size="lg" />
+      <Card class="w-full max-w-md p-6">
+        <h1 class="mb-1 text-xl font-extrabold">Crie seu primeiro servidor</h1>
+        <p class="text-muted-foreground mb-5 text-sm">
+          Um servidor reúne seus canais de conversa, voz e as pessoas da sua comunidade.
+        </p>
+        <CreateGuildForm :loading="servers.creating" :server-error="servers.error" @submit="onCreateGuild" />
+      </Card>
     </main>
 
-    <main v-else-if="!hasChannel" class="bg-background flex min-w-0 flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
-      <h1 class="text-xl font-extrabold">{{ servers.server?.name ?? 'Servidor' }}</h1>
-      <p class="text-muted-foreground text-sm">Este servidor ainda não tem canais.</p>
+    <main
+      v-else-if="!hasChannel"
+      class="bg-background flex min-w-0 flex-1 flex-col items-center justify-center gap-2 p-6 text-center"
+    >
+      <EmptyState
+        :icon="Hash"
+        :title="servers.server?.name ?? 'Servidor'"
+        description="Este servidor ainda não tem canais. Crie um canal de texto para começar a conversa."
+      >
+        <Button v-if="canManage" @click="openCreateChannel">
+          <Plus class="h-4 w-4" />
+          Criar canal
+        </Button>
+      </EmptyState>
     </main>
 
     <main v-else class="bg-background flex min-w-0 flex-1 flex-col">
       <ChatHeader
         :channel-name="activeChannel?.name ?? 'canal'"
         :topic="activeChannel?.topic ?? ''"
-        @toggle-members="showMembers = !showMembers"
+        :connection="chat.connection"
+        :members-open="membersOpen"
+        @toggle-members="toggleMembers"
+        @toggle-channels="drawer = 'channels'"
         @start-call="startCall"
       />
+
       <div
-        class="border-border text-muted-foreground border-b px-4 py-1 text-[11px]"
-        :class="chat.connection === 'connected' ? 'text-emerald-500' : 'text-amber-500'"
+        v-if="chat.error"
+        class="border-destructive/30 bg-destructive/5 text-destructive flex items-center gap-3 border-b px-4 py-2 text-xs"
       >
-        {{ connectionLabel }}
-        <span v-if="chat.typingUsers.length"> · {{ chat.typingUsers.join(', ') }} digitando…</span>
+        <span class="min-w-0 flex-1">{{ chat.error }}</span>
+        <button type="button" class="focus-brand shrink-0 font-semibold underline" @click="retryChat">
+          Tentar de novo
+        </button>
       </div>
-      <div v-if="chat.error" class="border-destructive/30 text-destructive border-b px-4 py-2 text-xs">
-        {{ chat.error }}
-        <button class="ml-2 font-semibold underline" @click="retryChat">Tentar de novo</button>
-      </div>
-      <MessageList :messages="chat.messages" :loading="chat.loading" />
+
+      <MessageList
+        :messages="chat.messages"
+        :loading="chat.loading"
+        :loading-more="chat.loadingMore"
+        :has-more="hasMoreMessages"
+        :channel-name="activeChannel?.name ?? 'canal'"
+        :channel-id="chat.activeChannelId"
+        @load-more="chat.loadMore()"
+        @reply="onReply"
+        @focus-composer="composer?.focus()"
+      />
+
       <ChatInput
+        ref="composer"
         :channel-name="activeChannel?.name ?? 'canal'"
         :sending="chat.sending"
         :disabled="chat.loading || !hasChannel"
+        :reply-to="replyTo"
+        :typing-users="chat.typingUsers"
         @send="onSend"
         @typing="onTyping"
+        @cancel-reply="replyTo = null"
       />
     </main>
 
-    <MemberList v-if="showMembers && hasGuilds && hasChannel" :groups="members.groups" :loading="members.loading" />
+    <MemberList
+      v-if="showMembers && hasGuilds && hasChannel"
+      :groups="members.groups"
+      :loading="members.loading"
+      :error="members.error"
+    />
+
+    <Modal
+      :open="showCreateGuild"
+      title="Criar servidor"
+      description="Servidores são o espaço onde seus canais e sua comunidade vivem."
+      @close="showCreateGuild = false"
+    >
+      <CreateGuildForm
+        :loading="servers.creating"
+        :server-error="servers.error"
+        @submit="onCreateGuild"
+      />
+    </Modal>
+
+    <Modal
+      :open="showCreateChannel"
+      title="Criar canal"
+      :description="servers.server ? `Novo canal em ${servers.server.name}.` : 'Escolha o tipo e o nome do canal.'"
+      @close="showCreateChannel = false"
+    >
+      <CreateChannelForm
+        :loading="servers.creatingChannel"
+        :server-error="servers.error"
+        @submit="onCreateChannel"
+      />
+    </Modal>
+
+    <Modal
+      :open="drawer === 'channels'"
+      title="Canais"
+      side="left"
+      @close="drawer = null"
+    >
+      <ChannelSidebar
+        flush
+        :server="servers.server"
+        :active-channel-id="servers.activeChannelId"
+        :loading="servers.loading"
+        :guild-id="servers.activeGuildId"
+        :can-share="canManage"
+        :can-manage="canManage"
+        @select="onSelectChannel"
+        @join-voice="onJoinVoice"
+        @create-channel="openCreateChannel"
+      />
+    </Modal>
+
+    <Modal
+      :open="drawer === 'members'"
+      title="Membros"
+      side="right"
+      @close="drawer = null"
+    >
+      <MemberList flush :groups="members.groups" :loading="members.loading" :error="members.error" />
+    </Modal>
   </div>
 </template>

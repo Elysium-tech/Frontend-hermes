@@ -79,6 +79,7 @@ export function mapBackendMessage(raw: BackendMessage): Message {
     fallback: raw.fallback ?? author.slice(0, 2).toUpperCase(),
     content: pickContent(raw),
     timestamp: pickTimestamp(raw),
+    createdAt: raw.createdAt ?? raw.timestamp,
     dateLabel: raw.dateLabel,
     badges: raw.badges ?? [],
     isDev: raw.isDev ?? false,

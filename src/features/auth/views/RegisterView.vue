@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { Check, X } from '@lucide/vue'
 import AuthLayout from '@/features/auth/components/AuthLayout.vue'
 import Button from '@/shared/components/ui/Button.vue'
 import Card from '@/shared/components/ui/Card.vue'
@@ -16,6 +17,8 @@ const auth = useAuthStore()
 
 const form = reactive({ email: '', username: '', displayName: '', password: '' })
 const fieldErrors = ref<Record<string, string>>({})
+
+const passwordLongEnough = computed(() => form.password.length >= 8)
 
 async function submit() {
   fieldErrors.value = {}
@@ -36,29 +39,65 @@ async function submit() {
 </script>
 
 <template>
-  <AuthLayout title="Criar sua conta" subtitle="Leva menos de um minuto.">
+  <AuthLayout title="Criar sua conta" subtitle="Leva menos de um minuto para começar.">
     <Card class="p-6">
       <form class="space-y-4" @submit.prevent="submit">
         <FormField label="Nome de exibição" :error="fieldErrors.displayName">
-          <Input v-model="form.displayName" placeholder="Como quer ser chamado?" autocomplete="nickname" />
+          <Input
+            v-model="form.displayName"
+            placeholder="Como quer ser chamado?"
+            autocomplete="name"
+          />
         </FormField>
-        <FormField label="Username" :error="fieldErrors.username" hint="Apenas letras, números e underscore.">
-          <Input v-model="form.username" placeholder="seu_username" autocomplete="username" />
+        <FormField
+          label="Nome de usuário"
+          :error="fieldErrors.username"
+          hint="Letras, números e underscore. É como as pessoas vão te encontrar."
+        >
+          <Input
+            v-model="form.username"
+            placeholder="seu_usuario"
+            autocomplete="username"
+            :maxlength="30"
+          />
         </FormField>
         <FormField label="E-mail" :error="fieldErrors.email">
-          <Input v-model="form.email" placeholder="voce@exemplo.com" autocomplete="email" />
+          <Input
+            v-model="form.email"
+            type="email"
+            placeholder="voce@exemplo.com"
+            autocomplete="email"
+            inputmode="email"
+          />
         </FormField>
-        <FormField label="Senha" :error="fieldErrors.password" hint="Mínimo 8 caracteres.">
-          <PasswordInput v-model="form.password" placeholder="Crie uma senha forte" />
+        <FormField label="Senha" :error="fieldErrors.password">
+          <PasswordInput
+            v-model="form.password"
+            placeholder="Crie uma senha"
+            name="password"
+            autocomplete="new-password"
+            aria-describedby="password-requirements"
+          />
+          <p
+            id="password-requirements"
+            class="mt-1 flex items-center gap-1.5 text-xs"
+            :class="passwordLongEnough ? 'text-presence-online' : 'text-muted-foreground'"
+          >
+            <Check v-if="passwordLongEnough" class="h-3.5 w-3.5" />
+            <X v-else class="h-3.5 w-3.5" />
+            Pelo menos 8 caracteres
+          </p>
         </FormField>
         <p v-if="auth.error" class="text-destructive text-sm">{{ auth.error }}</p>
-        <Button type="submit" class="w-full" :disabled="auth.loading">
+        <Button type="submit" class="w-full" :loading="auth.loading">
           {{ auth.loading ? 'Criando...' : 'Criar conta' }}
         </Button>
       </form>
       <p class="text-muted-foreground mt-4 text-center text-sm">
         Já tem conta?
-        <RouterLink to="/login" class="text-foreground font-semibold hover:underline">Entrar</RouterLink>
+        <RouterLink to="/login" class="text-brand-text font-semibold hover:underline">
+          Entrar
+        </RouterLink>
       </p>
     </Card>
   </AuthLayout>

@@ -7,6 +7,7 @@ export const MessageSchema = z.object({
   fallback: z.string().default('??'),
   content: z.array(z.string()),
   timestamp: z.string(),
+  createdAt: z.string().optional(),
   dateLabel: z.string().optional(),
   badges: z.array(z.string()).default([]),
   isDev: z.boolean().default(false),

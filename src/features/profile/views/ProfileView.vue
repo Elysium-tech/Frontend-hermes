@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
+import { LogOut } from '@lucide/vue'
 import Avatar from '@/shared/components/ui/Avatar.vue'
 import Badge from '@/shared/components/ui/Badge.vue'
 import Button from '@/shared/components/ui/Button.vue'
+import ButtonLink from '@/shared/components/ui/ButtonLink.vue'
 import Card from '@/shared/components/ui/Card.vue'
+import HermesLogo from '@/shared/components/HermesLogo.vue'
 import EditProfileForm from '@/features/profile/components/EditProfileForm.vue'
 import { profileService, type PublicProfile } from '@/features/profile/services/profile.api'
 import { backendStatusLabel, backendStatusToAvatar, type BackendStatus } from '@/features/profile/types/profile.schema'
@@ -12,6 +15,7 @@ import { useAuthStore } from '@/features/auth/state/useAuthStore'
 
 const props = defineProps<{ id?: string }>()
 
+const router = useRouter()
 const auth = useAuthStore()
 const profile = ref<PublicProfile | null>(null)
 const loading = ref(true)
@@ -48,7 +52,12 @@ async function load() {
   loading.value = false
 }
 
-async function save(input: { displayName?: string; bio?: string | null; avatarUrl?: string | null; status?: BackendStatus }) {
+async function save(input: {
+  displayName?: string
+  bio?: string | null
+  avatarUrl?: string | null
+  status?: BackendStatus
+}) {
   saving.value = true
   saveError.value = ''
   savedOk.value = false
@@ -63,11 +72,16 @@ async function save(input: { displayName?: string; bio?: string | null; avatarUr
   await load()
 }
 
+async function logout() {
+  await auth.logout()
+  router.push('/login')
+}
+
 function formatDate(value?: string) {
   if (!value) return ''
-  const d = new Date(value)
-  if (Number.isNaN(d.getTime())) return value
-  return d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' })
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return date.toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' })
 }
 
 onMounted(load)
@@ -82,24 +96,33 @@ watch(
 
 <template>
   <div class="bg-background text-foreground min-h-screen">
-    <header class="mx-auto flex h-16 max-w-4xl items-center justify-between px-6">
-      <RouterLink to="/" class="flex items-center gap-2 text-lg font-bold">
-        <span class="bg-primary text-primary-foreground flex h-8 w-8 items-center justify-center rounded-xl">H</span>
-        Hermes
+    <header class="border-border mx-auto flex h-16 max-w-4xl items-center justify-between gap-3 border-b px-4 sm:px-6">
+      <RouterLink to="/" class="focus-brand rounded-lg" aria-label="Hermes, início">
+        <HermesLogo />
       </RouterLink>
       <div class="flex items-center gap-2">
-        <RouterLink to="/servers">
-          <Button variant="ghost" size="sm">Abrir app</Button>
-        </RouterLink>
-        <RouterLink to="/profile/me">
-          <Button variant="outline" size="sm">Meu perfil</Button>
-        </RouterLink>
+        <ButtonLink to="/servers" variant="outline" size="sm">Voltar ao app</ButtonLink>
+        <Button variant="ghost" size="sm" @click="logout">
+          <LogOut class="h-4 w-4" />
+          Sair
+        </Button>
       </div>
     </header>
 
-    <main class="mx-auto max-w-4xl space-y-6 px-6 pb-16">
-      <div v-if="loading" class="text-muted-foreground">Carregando perfil...</div>
-      <div v-else-if="loadError" class="text-destructive">{{ loadError }}</div>
+    <main class="mx-auto max-w-4xl space-y-6 px-4 py-8 sm:px-6">
+      <div v-if="loading" class="border-border bg-card animate-pulse rounded-2xl border p-6">
+        <div class="flex items-center gap-4">
+          <div class="bg-muted h-20 w-20 rounded-full" />
+          <div class="flex-1 space-y-2">
+            <div class="bg-muted h-5 w-48 rounded" />
+            <div class="bg-muted h-3 w-64 rounded" />
+            <div class="bg-muted h-3 w-40 rounded" />
+          </div>
+        </div>
+      </div>
+
+      <p v-else-if="loadError" class="text-destructive text-sm">{{ loadError }}</p>
+
       <template v-else-if="profile">
         <Card class="flex flex-col gap-4 p-6 sm:flex-row sm:items-center">
           <Avatar
@@ -111,18 +134,23 @@ watch(
           <div class="min-w-0 flex-1">
             <div class="flex flex-wrap items-center gap-2">
               <h1 class="truncate text-2xl font-extrabold">{{ profile.displayName }}</h1>
-              <Badge variant="secondary">{{ backendStatusLabel(profile.status) }}</Badge>
+              <Badge variant="brand">{{ backendStatusLabel(profile.status) }}</Badge>
             </div>
-            <p class="text-muted-foreground">@{{ profile.username }} · desde {{ formatDate(profile.createdAt) }}</p>
-            <p v-if="profile.bio" class="mt-2 text-sm">{{ profile.bio }}</p>
-            <p v-else class="text-muted-foreground mt-2 text-sm">Sem bio por enquanto.</p>
+            <p class="text-muted-foreground text-sm">
+              @{{ profile.username }}
+              <span v-if="profile.createdAt"> · entrou em {{ formatDate(profile.createdAt) }}</span>
+            </p>
+            <p v-if="profile.bio" class="mt-3 text-sm">{{ profile.bio }}</p>
+            <p v-else class="text-muted-foreground mt-3 text-sm">Sem bio por enquanto.</p>
           </div>
         </Card>
 
         <section v-if="isOwnProfile(props.id)" class="space-y-3">
-          <h2 class="text-lg font-bold">Editar perfil</h2>
+          <div class="flex items-center justify-between gap-3">
+            <h2 class="text-lg font-bold">Editar perfil</h2>
+            <span v-if="savedOk" class="text-presence-online text-sm">Perfil atualizado.</span>
+          </div>
           <EditProfileForm :user="auth.user" :saving="saving" :server-error="saveError" @save="save" />
-          <p v-if="savedOk" class="text-sm text-emerald-500">Perfil atualizado.</p>
         </section>
       </template>
     </main>

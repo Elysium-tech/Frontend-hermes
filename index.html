@@ -1,10 +1,27 @@
 <!doctype html>
-<html lang="pt-BR" class="dark">
+<html lang="pt-BR">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      ;(() => {
+        const stored = localStorage.getItem('vueuse-color-scheme')
+        const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
+        const dark = stored === 'dark' || ((!stored || stored === 'auto') && prefersDark)
+        document.documentElement.classList.toggle('dark', dark)
+      })()
+    </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <meta name="theme-color" content="#121212" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Hermes — Onde sua comunidade vive</title>
+    <meta
+      name="description"
+      content="Hermes reúne servidores, canais de texto, voz e vídeo em um só lugar. Converse, jogue e crie com a sua comunidade."
+    />
+    <title>Hermes: onde sua comunidade vive</title>
   </head>
   <body>
     <div id="app"></div>

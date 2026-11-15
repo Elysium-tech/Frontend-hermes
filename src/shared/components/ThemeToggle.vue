@@ -3,7 +3,7 @@ import { Moon, Sun } from '@lucide/vue'
 import { useDark, useToggle } from '@vueuse/core'
 import Button from '@/shared/components/ui/Button.vue'
 
-const isDark = useDark({ initialValue: 'dark' })
+const isDark = useDark({ initialValue: 'auto', storageKey: 'vueuse-color-scheme' })
 const toggle = useToggle(isDark)
 </script>
 

@@ -1,44 +1,142 @@
 <script setup lang="ts">
+import { computed, ref } from 'vue'
+import { Check, Copy, Loader2, Reply } from '@lucide/vue'
 import type { Message } from '@/features/chat/types/message.schema'
 import Avatar from '@/shared/components/ui/Avatar.vue'
 import Badge from '@/shared/components/ui/Badge.vue'
 
-defineProps<{ message: Message & { pending?: boolean } }>()
+const props = defineProps<{
+  message: Message & { pending?: boolean }
+  grouped?: boolean
+  divider?: string
+}>()
+const emit = defineEmits<{ (e: 'reply', payload: { author: string; excerpt: string }): void }>()
+
+const copied = ref(false)
+const dividerLabel = computed(() => props.divider ?? props.message.dateLabel)
+
+async function copyText() {
+  const text = props.message.content.join('\n')
+  try {
+    await navigator.clipboard.writeText(text)
+  } catch {
+    const field = document.createElement('textarea')
+    field.value = text
+    document.body.appendChild(field)
+    field.select()
+    document.execCommand('copy')
+    document.body.removeChild(field)
+  }
+  copied.value = true
+  setTimeout(() => (copied.value = false), 1500)
+}
+
+function reply() {
+  emit('reply', {
+    author: props.message.author,
+    excerpt: props.message.content.join(' ').slice(0, 120),
+  })
+}
 </script>
 
 <template>
-  <div class="hover:bg-muted/50 group px-4 py-1" :class="message.pending && 'opacity-60'">
-    <div v-if="message.dateLabel" class="my-3 flex items-center gap-3">
+  <article>
+    <div v-if="dividerLabel" class="my-5 flex items-center gap-3 px-4">
       <div class="bg-border h-px flex-1" />
-      <span class="text-muted-foreground text-[11px] font-semibold">{{ message.dateLabel }}</span>
+      <span class="text-muted-foreground text-[11px] font-semibold">{{ dividerLabel }}</span>
       <div class="bg-border h-px flex-1" />
     </div>
 
-    <div v-if="message.image" class="mb-1 max-w-2xl overflow-hidden rounded-lg border border-border">
-      <img :src="message.image" alt="mídia" class="max-h-80 w-full object-cover" />
-      <div class="mt-1 flex items-center gap-2">
-        <span v-for="r in message.reactions" :key="r.emoji" class="bg-muted flex items-center gap-1 rounded-md px-2 py-0.5 text-sm">
-          {{ r.emoji }} <span v-if="r.count" class="text-muted-foreground text-xs">{{ r.count }}</span>
-        </span>
-      </div>
-    </div>
+    <div
+      class="group hover:bg-muted/40 relative px-3 sm:px-4"
+      :class="[grouped ? 'py-0.5' : 'pt-2 pb-0.5', message.pending && 'opacity-60']"
+    >
+      <div class="flex gap-3">
+        <div class="flex w-10 shrink-0 justify-center">
+          <Avatar
+            v-if="!grouped"
+            :src="message.avatar"
+            :fallback="message.fallback"
+            class="h-10 w-10 text-xs"
+          />
+          <span
+            v-else
+            class="text-muted-foreground pt-1 text-[10px] opacity-0 transition-opacity group-hover:opacity-100"
+          >
+            {{ message.timestamp }}
+          </span>
+        </div>
 
-    <div v-if="message.content.length" class="flex gap-3">
-      <Avatar :fallback="message.fallback" class="h-10 w-10" />
-      <div class="min-w-0 flex-1">
-        <p class="flex flex-wrap items-center gap-x-2">
-          <span class="text-foreground text-[15px] font-semibold">{{ message.author }}</span>
-          <Badge v-if="message.isDev" variant="outline">DEV</Badge>
-          <Badge v-for="b in message.badges" :key="b" variant="secondary">{{ b }}</Badge>
-          <span class="text-muted-foreground text-[11px]">{{ message.timestamp }}</span>
-          <span v-if="message.pending" class="text-muted-foreground text-[11px] italic">enviando…</span>
-        </p>
-        <p v-for="(line, i) in message.content" :key="i" class="text-foreground/90 text-[15px] leading-snug">{{ line }}</p>
+        <div class="min-w-0 flex-1">
+          <div v-if="!grouped" class="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span class="text-foreground text-[15px] font-semibold">{{ message.author }}</span>
+            <Badge v-if="message.isDev" variant="brand">DEV</Badge>
+            <Badge v-for="badge in message.badges" :key="badge" variant="secondary">
+              {{ badge }}
+            </Badge>
+            <span class="text-muted-foreground text-[11px]">{{ message.timestamp }}</span>
+            <span v-if="message.isNew" class="text-brand-text text-[10px] font-bold">NOVO</span>
+            <span
+              v-if="message.pending"
+              class="text-muted-foreground inline-flex items-center gap-1 text-[11px]"
+            >
+              <Loader2 class="h-3 w-3 animate-spin" />
+              enviando...
+            </span>
+          </div>
+
+          <div
+            v-if="message.image"
+            class="border-border mt-1 mb-1 max-w-lg overflow-hidden rounded-xl border"
+          >
+            <img :src="message.image" alt="Imagem enviada" class="max-h-80 w-full object-cover" />
+          </div>
+
+          <p
+            v-for="(line, index) in message.content"
+            :key="index"
+            class="text-foreground/90 text-[15px] leading-relaxed break-words whitespace-pre-wrap"
+          >
+            {{ line }}
+          </p>
+
+          <div v-if="message.reactions.length" class="mt-1 flex flex-wrap gap-1">
+            <span
+              v-for="reaction in message.reactions"
+              :key="reaction.emoji"
+              class="bg-brand-soft text-brand-text border-brand/20 inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs"
+            >
+              {{ reaction.emoji }}
+              <span v-if="reaction.count" class="text-[10px] font-semibold">{{ reaction.count }}</span>
+            </span>
+          </div>
+        </div>
       </div>
-      <span v-if="message.isNew" class="ml-auto flex items-center gap-2 self-start">
-        <span class="bg-border h-px w-24 sm:w-40" />
-        <span class="bg-primary text-primary-foreground rounded px-1.5 py-0.5 text-[10px] font-bold">NOVO</span>
-      </span>
+
+      <div
+        v-if="!message.pending"
+        class="border-border bg-card absolute -top-3 right-2 flex items-center gap-0.5 rounded-lg border p-0.5 opacity-0 shadow-sm transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
+      >
+        <button
+          type="button"
+          class="focus-brand text-muted-foreground hover:bg-accent hover:text-foreground flex h-8 w-8 items-center justify-center rounded-md"
+          aria-label="Responder mensagem"
+          title="Responder"
+          @click="reply"
+        >
+          <Reply class="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          class="focus-brand text-muted-foreground hover:bg-accent hover:text-foreground flex h-8 w-8 items-center justify-center rounded-md"
+          :aria-label="copied ? 'Texto copiado' : 'Copiar texto'"
+          title="Copiar"
+          @click="copyText"
+        >
+          <Check v-if="copied" class="text-presence-online h-4 w-4" />
+          <Copy v-else class="h-4 w-4" />
+        </button>
+      </div>
     </div>
-  </div>
+  </article>
 </template>

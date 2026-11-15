@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 276 175" fill="none" role="img" aria-labelledby="title desc">
+  <title id="title">HERMES — símbolo</title>
+  <desc id="desc">Símbolo dourado formado por três faixas aladas que convergem em uma ponta direcionada para a direita.</desc>
+  <g fill="#F4AF28">
+    <path d="M0 0H175
+      C187 0 199 4 208 12
+      C222 25 235 39 248 50
+      C257 58 267 64 275 65
+      L223 102
+      C200 119 169 153 130 174
+      C151 145 181 103 204 75
+      C207 70 203 63 199 60
+      C188 48 178 43 167 41
+      H41
+      C25 41 10 24 0 0Z"/>
+    <path d="M38 53L162 55
+      C172 55 181 64 187 74
+      L173 94H84
+      C65 94 49 80 38 53Z"/>
+    <path d="M77 106L149 107
+      C154 107 158 108 162 110
+      L139 146H118
+      C108 146 98 142 91 134
+      C85 127 80 117 77 106Z"/>
+  </g>
+</svg>

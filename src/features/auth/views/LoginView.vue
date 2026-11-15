@@ -36,23 +36,36 @@ async function submit() {
 </script>
 
 <template>
-  <AuthLayout title="Entrar no Hermes" subtitle="Bem-vindo de volta. Entre para continuar.">
+  <AuthLayout title="Entrar no Hermes" subtitle="Use sua conta para voltar aos seus servidores.">
     <Card class="p-6">
       <form class="space-y-4" @submit.prevent="submit">
         <FormField label="E-mail" :error="fieldErrors.email">
-          <Input v-model="form.email" placeholder="voce@exemplo.com" autocomplete="email" />
+          <Input
+            v-model="form.email"
+            type="email"
+            placeholder="voce@exemplo.com"
+            autocomplete="email"
+            inputmode="email"
+          />
         </FormField>
         <FormField label="Senha" :error="fieldErrors.password">
-          <PasswordInput v-model="form.password" placeholder="Sua senha" />
+          <PasswordInput
+            v-model="form.password"
+            placeholder="Sua senha"
+            name="password"
+            autocomplete="current-password"
+          />
         </FormField>
         <p v-if="auth.error" class="text-destructive text-sm">{{ auth.error }}</p>
-        <Button type="submit" class="w-full" :disabled="auth.loading">
+        <Button type="submit" class="w-full" :loading="auth.loading">
           {{ auth.loading ? 'Entrando...' : 'Entrar' }}
         </Button>
       </form>
       <p class="text-muted-foreground mt-4 text-center text-sm">
         Não tem conta?
-        <RouterLink to="/register" class="text-foreground font-semibold hover:underline">Criar conta</RouterLink>
+        <RouterLink to="/register" class="text-brand-text font-semibold hover:underline">
+          Criar conta
+        </RouterLink>
       </p>
     </Card>
   </AuthLayout>

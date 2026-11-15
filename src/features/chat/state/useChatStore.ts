@@ -239,7 +239,7 @@ export const useChatStore = defineStore('chat', () => {
       content: [text],
       timestamp: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
       badges: [],
-      isDev: true,
+      isDev: false,
       isNew: false,
       reactions: [],
       clientMessageId,

@@ -56,9 +56,30 @@ export const CreateGuildSchema = z.object({
 
 export type CreateGuildInput = z.infer<typeof CreateGuildSchema>
 
+export const CreateChannelSchema = z.object({
+  name: z
+    .string()
+    .min(2, 'Nome deve ter no mínimo 2 caracteres')
+    .max(50, 'Nome deve ter no máximo 50 caracteres'),
+  topic: z.string().max(200, 'Tópico deve ter no máximo 200 caracteres').optional().or(z.literal('')),
+  type: z.enum(['TEXT', 'VOICE']),
+})
+
+export type CreateChannelInput = z.infer<typeof CreateChannelSchema>
+
 export function guildShort(name: string): string {
-  const m = name.trim().match(/[A-Za-z0-9]/)
-  return (m ? m[0] : 'H').toUpperCase()
+  const words = name
+    .trim()
+    .split(/\s+/)
+    .filter((word) => word.length > 2)
+  const initials = words
+    .map((word) => word.match(/[A-Za-z0-9]/)?.[0] ?? '')
+    .filter(Boolean)
+    .slice(0, 2)
+    .join('')
+  if (initials) return initials.toUpperCase()
+  const fallback = name.trim().match(/[A-Za-z0-9]/)
+  return (fallback ? fallback[0] : 'H').toUpperCase()
 }
 
 function channelIcon(type?: string): string {

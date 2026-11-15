@@ -5,7 +5,19 @@ import Input from '@/shared/components/ui/Input.vue'
 import Button from '@/shared/components/ui/Button.vue'
 import { cn } from '@/shared/utils/cn'
 
-defineProps<{ modelValue?: string; placeholder?: string; class?: string; disabled?: boolean }>()
+withDefaults(
+  defineProps<{
+    modelValue?: string
+    placeholder?: string
+    class?: string
+    disabled?: boolean
+    name?: string
+    autocomplete?: string
+    maxlength?: number
+    ariaDescribedby?: string
+  }>(),
+  { autocomplete: 'current-password' },
+)
 
 const emit = defineEmits<{ (e: 'update:modelValue', v: string): void }>()
 
@@ -18,16 +30,21 @@ const visible = ref(false)
       :model-value="modelValue"
       :placeholder="placeholder"
       :disabled="disabled"
+      :name="name"
+      :autocomplete="autocomplete"
+      :maxlength="maxlength"
+      :aria-describedby="ariaDescribedby"
       :type="visible ? 'text' : 'password'"
-      class="pr-10"
+      class="pr-11"
       @update:model-value="emit('update:modelValue', $event)"
     />
     <Button
       type="button"
       variant="ghost"
-      size="icon"
-      class="text-muted-foreground absolute top-1/2 right-1 h-8 w-8 -translate-y-1/2"
-      aria-label="Mostrar ou ocultar senha"
+      size="icon-sm"
+      class="text-muted-foreground absolute top-1/2 right-1 -translate-y-1/2"
+      :aria-label="visible ? 'Ocultar senha' : 'Mostrar senha'"
+      :aria-pressed="visible"
       @click="visible = !visible"
     >
       <Eye v-if="!visible" class="h-4 w-4" />

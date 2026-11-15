@@ -10,19 +10,22 @@ const emit = defineEmits<{ (e: 'update:modelValue', v: BackendStatus): void }>()
 <template>
   <div :class="cn('flex flex-wrap gap-2', $props.class)">
     <button
-      v-for="opt in STATUS_OPTIONS"
-      :key="opt.value"
+      v-for="option in STATUS_OPTIONS"
+      :key="option.value"
       type="button"
       :disabled="disabled"
-      :class="cn(
-        'rounded-full border border-border px-3 py-1.5 text-xs font-semibold transition-colors',
-        modelValue === opt.value
-          ? 'bg-primary text-primary-foreground'
-          : 'bg-background text-muted-foreground hover:text-foreground',
-      )"
-      @click="emit('update:modelValue', opt.value)"
+      :aria-pressed="modelValue === option.value"
+      :class="
+        cn(
+          'focus-brand border-border rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors',
+          modelValue === option.value
+            ? 'bg-primary text-primary-foreground border-transparent'
+            : 'bg-background text-muted-foreground hover:text-foreground',
+        )
+      "
+      @click="emit('update:modelValue', option.value)"
     >
-      {{ opt.label }}
+      {{ option.label }}
     </button>
   </div>
 </template>

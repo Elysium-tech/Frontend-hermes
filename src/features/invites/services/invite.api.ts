@@ -17,6 +17,7 @@ export interface InvitePreview {
   description: string | null
   iconUrl: string | null
   memberCount: number
+  expiresAt?: string | null
 }
 
 export interface InviteAccept {

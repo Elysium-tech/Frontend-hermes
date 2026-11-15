@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import Button from '@/shared/components/ui/Button.vue'
-import Card from '@/shared/components/ui/Card.vue'
 import FormField from '@/shared/components/ui/FormField.vue'
 import Input from '@/shared/components/ui/Input.vue'
 import { CreateGuildSchema, type CreateGuildInput } from '@/features/servers/types/server.schema'
@@ -29,20 +28,30 @@ function submit() {
 </script>
 
 <template>
-  <Card class="w-full max-w-md p-6">
-    <h2 class="mb-1 text-xl font-extrabold">Criar servidor</h2>
-    <p class="text-muted-foreground mb-4 text-sm">Dê um nome e uma descrição curta para começar.</p>
-    <form class="space-y-4" @submit.prevent="submit">
-      <FormField label="Nome" :error="fieldErrors.name">
-        <Input v-model="form.name" placeholder="Ex: Clã do Café" maxlength="50" />
-      </FormField>
-      <FormField label="Descrição (opcional)" :error="fieldErrors.description">
-        <Input v-model="form.description" placeholder="Sobre o que é este servidor?" maxlength="200" />
-      </FormField>
-      <p v-if="serverError" class="text-destructive text-sm">{{ serverError }}</p>
-      <Button type="submit" class="w-full" :disabled="loading">
-        {{ loading ? 'Criando...' : 'Criar servidor' }}
-      </Button>
-    </form>
-  </Card>
+  <form class="space-y-4" @submit.prevent="submit">
+    <FormField label="Nome do servidor" :error="fieldErrors.name">
+      <Input
+        v-model="form.name"
+        placeholder="Ex: Clã do Café"
+        :maxlength="50"
+        autocomplete="off"
+      />
+    </FormField>
+    <FormField
+      label="Descrição"
+      :error="fieldErrors.description"
+      hint="Opcional. Aparece no convite e ajuda as pessoas a entenderem o grupo."
+    >
+      <Input
+        v-model="form.description"
+        placeholder="Sobre o que é este servidor?"
+        :maxlength="200"
+        autocomplete="off"
+      />
+    </FormField>
+    <p v-if="serverError" class="text-destructive text-sm">{{ serverError }}</p>
+    <Button type="submit" class="w-full" :loading="loading">
+      {{ loading ? 'Criando...' : 'Criar servidor' }}
+    </Button>
+  </form>
 </template>

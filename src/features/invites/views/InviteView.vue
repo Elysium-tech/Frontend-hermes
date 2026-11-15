@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import Button from '@/shared/components/ui/Button.vue'
 import Card from '@/shared/components/ui/Card.vue'
+import HermesLogo from '@/shared/components/HermesLogo.vue'
 import { inviteApi, type InvitePreview } from '@/features/invites/services/invite.api'
 import { useAuthStore } from '@/features/auth/state/useAuthStore'
 
@@ -15,6 +16,23 @@ const preview = ref<InvitePreview | null>(null)
 const loading = ref(true)
 const accepting = ref(false)
 const error = ref('')
+
+const memberLabel = computed(() => {
+  const count = preview.value?.memberCount ?? 0
+  return `${count} ${count === 1 ? 'membro' : 'membros'}`
+})
+
+const expiryLabel = computed(() => {
+  const value = preview.value?.expiresAt
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  return `Convite válido até ${date.toLocaleDateString('pt-BR', {
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
+  })}`
+})
 
 function friendlyPreviewError(status?: number, fallback?: string): string {
   if (status === 404) return 'Convite não encontrado. Confira o link com quem te enviou.'
@@ -54,47 +72,68 @@ onMounted(load)
 </script>
 
 <template>
-  <div class="bg-background text-foreground flex min-h-screen flex-col items-center justify-center px-6 py-12">
-    <RouterLink to="/" class="mb-8 flex items-center gap-2 text-lg font-bold">
-      <span class="bg-primary text-primary-foreground flex h-8 w-8 items-center justify-center rounded-xl">H</span>
-      Hermes
+  <div class="bg-background text-foreground flex min-h-screen flex-col items-center justify-center px-4 py-10">
+    <RouterLink to="/" class="focus-brand mb-8 rounded-lg" aria-label="Hermes, início">
+      <HermesLogo size="lg" />
     </RouterLink>
 
-    <Card class="w-full max-w-md p-6 text-center">
-      <p v-if="loading" class="text-muted-foreground text-sm">Carregando convite...</p>
-
-      <template v-else-if="error && !preview">
-        <h1 class="mb-2 text-xl font-extrabold">Convite inválido</h1>
-        <p class="text-muted-foreground mb-4 text-sm">{{ error }}</p>
-        <RouterLink to="/" class="text-sm font-semibold underline">Voltar ao início</RouterLink>
-      </template>
-
-      <template v-else-if="preview">
+    <Card class="w-full max-w-md overflow-hidden p-0">
+      <div class="bg-brand-soft h-20" />
+      <div class="-mt-10 px-6 pb-6 text-center">
         <div
-          class="bg-primary text-primary-foreground mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-2xl text-2xl font-extrabold"
+          v-if="preview?.iconUrl"
+          class="ring-card mx-auto mb-3 h-20 w-20 overflow-hidden rounded-2xl ring-4"
         >
-          {{ preview.name.slice(0, 1).toUpperCase() }}
+          <img :src="preview.iconUrl" :alt="preview.name" class="h-full w-full object-cover" />
         </div>
-        <p class="text-muted-foreground text-xs font-bold tracking-wide">VOCÊ FOI CONVIDADO PARA</p>
-        <h1 class="mb-1 text-2xl font-extrabold">{{ preview.name }}</h1>
-        <p v-if="preview.description" class="text-muted-foreground mb-1 text-sm">{{ preview.description }}</p>
-        <p class="text-muted-foreground mb-5 text-xs">{{ preview.memberCount }} membros</p>
+        <div
+          v-else
+          class="bg-brand text-brand-foreground ring-card mx-auto mb-3 flex h-20 w-20 items-center justify-center rounded-2xl text-2xl font-extrabold ring-4"
+        >
+          {{ preview ? preview.name.slice(0, 2).toUpperCase() : 'HE' }}
+        </div>
 
-        <p v-if="error" class="text-destructive mb-3 text-sm">{{ error }}</p>
+        <p v-if="loading" class="text-muted-foreground py-6 text-sm">Carregando convite...</p>
 
-        <template v-if="!auth.isAuthenticated">
-          <Button class="w-full" @click="goLogin">Entrar para aceitar</Button>
-          <p class="text-muted-foreground mt-3 text-xs">
+        <template v-else-if="error && !preview">
+          <h1 class="mb-2 text-xl font-extrabold">Convite inválido</h1>
+          <p class="text-muted-foreground mb-5 text-sm">{{ error }}</p>
+          <RouterLink to="/" class="text-brand-text text-sm font-semibold hover:underline">
+            Voltar ao início
+          </RouterLink>
+        </template>
+
+        <template v-else-if="preview">
+          <p class="text-muted-foreground text-[11px] font-bold tracking-wide">VOCÊ FOI CONVIDADO PARA</p>
+          <h1 class="mt-1 mb-1 text-2xl font-extrabold">{{ preview.name }}</h1>
+          <p v-if="preview.description" class="text-muted-foreground mx-auto mb-2 max-w-xs text-sm">
+            {{ preview.description }}
+          </p>
+          <p class="text-muted-foreground text-xs">{{ memberLabel }}</p>
+          <p v-if="expiryLabel" class="text-muted-foreground mt-1 text-xs">{{ expiryLabel }}</p>
+
+          <p v-if="error" class="text-destructive mt-4 text-sm">{{ error }}</p>
+
+          <div class="mt-6">
+            <Button v-if="!auth.isAuthenticated" class="w-full" @click="goLogin">
+              Entrar para aceitar
+            </Button>
+            <Button v-else class="w-full" :loading="accepting" @click="accept">
+              {{ accepting ? 'Entrando...' : 'Entrar no servidor' }}
+            </Button>
+          </div>
+
+          <p v-if="!auth.isAuthenticated" class="text-muted-foreground mt-3 text-xs">
             Sem conta?
-            <RouterLink :to="{ path: '/register', query: { next: `/invite/${props.token}` } }" class="font-semibold underline">
+            <RouterLink
+              :to="{ path: '/register', query: { next: `/invite/${props.token}` } }"
+              class="text-brand-text font-semibold hover:underline"
+            >
               Criar conta
             </RouterLink>
           </p>
         </template>
-        <Button v-else class="w-full" :disabled="accepting" @click="accept">
-          {{ accepting ? 'Entrando...' : 'Entrar no servidor' }}
-        </Button>
-      </template>
+      </div>
     </Card>
   </div>
 </template>

@@ -1,36 +1,74 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { MemberGroup } from '@/features/members/types/member.schema'
 import Avatar from '@/shared/components/ui/Avatar.vue'
 import Badge from '@/shared/components/ui/Badge.vue'
+import { cn } from '@/shared/utils/cn'
 
-defineProps<{ groups: MemberGroup[]; loading?: boolean }>()
+const props = defineProps<{ groups: MemberGroup[]; loading?: boolean; error?: string; flush?: boolean }>()
+
+const total = computed(() =>
+  props.groups.reduce((sum, group) => sum + group.members.length, 0),
+)
 </script>
 
 <template>
-  <aside class="bg-card border-border hidden w-60 shrink-0 overflow-y-auto border-l px-3 py-4 lg:block scrollbar-thin">
-    <div class="mb-4">
-      <p class="text-foreground mb-3 px-2 text-[13px] font-semibold">Membros</p>
-      <p v-if="loading" class="text-muted-foreground px-2 text-sm">Carregando membros...</p>
-      <p v-else-if="!groups.length" class="text-muted-foreground px-2 text-sm">Nenhum membro por aqui.</p>
-      <div v-for="g in groups" :key="g.id" class="mb-4">
-        <p class="text-muted-foreground mb-2 px-2 text-[11px] font-bold">{{ g.label }} — {{ g.members.length }}</p>
-        <div
-          v-for="m in g.members"
-          :key="m.id"
-          class="hover:bg-accent flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5"
-          :class="!m.online && 'opacity-50'"
-        >
-          <Avatar :fallback="m.fallback" class="h-8 w-8 text-xs" :status="m.online ? 'online' : 'offline'" />
-          <div class="min-w-0 leading-tight">
-            <p class="text-foreground flex items-center gap-1 truncate text-[14px] font-semibold">
-              {{ m.name }}
-              <Badge v-if="m.bot" variant="secondary">APP</Badge>
-              <Badge v-if="m.isDev" variant="outline">DEV</Badge>
-            </p>
-            <p v-if="m.status" class="text-muted-foreground truncate text-[11px]">{{ m.status }}</p>
+  <aside
+    :class="
+      cn(
+        'bg-card border-border flex shrink-0 flex-col overflow-hidden',
+        flush ? 'h-full w-full border-0' : 'hidden w-60 border-l lg:flex',
+      )
+    "
+    aria-label="Membros do servidor"
+  >
+    <div v-if="!flush" class="border-border flex h-14 shrink-0 items-center justify-between border-b px-4">
+      <p class="text-foreground text-sm font-semibold">Membros</p>
+      <Badge v-if="total" variant="secondary">{{ total }}</Badge>
+    </div>
+
+    <div class="flex-1 overflow-y-auto px-2 py-3 scrollbar-thin">
+      <template v-if="loading">
+        <div v-for="i in 5" :key="i" class="flex animate-pulse items-center gap-2 px-2 py-2">
+          <div class="bg-muted h-8 w-8 rounded-full" />
+          <div class="bg-muted h-3 w-28 rounded" />
+        </div>
+      </template>
+
+      <p v-else-if="error" class="text-muted-foreground px-2 py-4 text-sm">{{ error }}</p>
+
+      <p v-else-if="!groups.length" class="text-muted-foreground px-2 py-4 text-sm">
+        Nenhum membro por aqui.
+      </p>
+
+      <template v-else>
+        <div v-for="group in groups" :key="group.id" class="mb-4">
+          <p class="text-muted-foreground px-2 py-1 text-[11px] font-bold tracking-wide uppercase">
+            {{ group.label }} · {{ group.members.length }}
+          </p>
+          <div
+            v-for="member in group.members"
+            :key="member.id"
+            class="flex min-h-11 items-center gap-2 rounded-lg px-2 py-1.5"
+            :class="member.presence === 'offline' && 'opacity-55'"
+          >
+            <Avatar
+              :fallback="member.fallback"
+              class="h-8 w-8 text-[11px]"
+              :status="member.presence"
+            />
+            <div class="min-w-0 leading-tight">
+              <p class="text-foreground flex items-center gap-1.5 truncate text-[13px] font-semibold">
+                {{ member.name }}
+                <Badge v-if="member.bot" variant="secondary">APP</Badge>
+              </p>
+              <p v-if="member.roleLabel" class="text-muted-foreground truncate text-[11px]">
+                {{ member.roleLabel }}
+              </p>
+            </div>
           </div>
         </div>
-      </div>
+      </template>
     </div>
   </aside>
 </template>

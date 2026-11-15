@@ -1,72 +1,99 @@
 <script setup lang="ts">
-import { RouterLink } from 'vue-router'
-import { Hash, Volume2, Smile } from '@lucide/vue'
-import Button from '@/shared/components/ui/Button.vue'
+import { Check, Hash, Phone, Volume2 } from '@lucide/vue'
+import ButtonLink from '@/shared/components/ui/ButtonLink.vue'
+import HermesMark from '@/shared/components/HermesMark.vue'
 </script>
 
 <template>
   <section class="relative overflow-hidden">
-    <div class="relative mx-auto grid max-w-6xl gap-10 px-6 py-16 md:grid-cols-2 md:py-24">
+    <div
+      class="bg-brand/10 pointer-events-none absolute -top-40 left-1/2 h-96 w-[42rem] -translate-x-1/2 rounded-full blur-3xl"
+    />
+    <div class="relative mx-auto grid max-w-6xl items-center gap-12 px-4 py-14 sm:px-6 md:grid-cols-2 md:py-24">
       <div>
-        <p class="bg-secondary text-secondary-foreground mb-4 inline-block rounded-full px-3 py-1 text-xs font-bold tracking-wide">
-          HERMES — CONVERSE, JOGUE, CRIE
+        <p class="bg-brand-soft text-brand-text mb-5 inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-bold">
+          <span class="bg-presence-online h-1.5 w-1.5 rounded-full" />
+          Texto, voz e vídeo no mesmo lugar
         </p>
-        <h1 class="mb-4 text-5xl leading-[1.05] font-extrabold tracking-tight md:text-6xl">
+        <h1 class="mb-4 text-4xl leading-[1.05] font-extrabold tracking-tight sm:text-5xl md:text-6xl">
           Onde sua comunidade vive.
         </h1>
         <p class="text-muted-foreground mb-8 max-w-md text-lg">
-          Servidores, canais de voz e texto, bots e mídia — tudo em um lugar rápido e feito para gamers e criadores.
+          Crie servidores, organize canais e converse por texto, voz e vídeo. Tudo no navegador,
+          sem instalar nada.
         </p>
         <div class="flex flex-wrap gap-3">
-          <RouterLink to="/register">
-            <Button size="lg">Criar conta grátis</Button>
-          </RouterLink>
-          <RouterLink to="/login">
-            <Button variant="outline" size="lg">Entrar</Button>
-          </RouterLink>
+          <ButtonLink to="/register" size="lg">Criar conta grátis</ButtonLink>
+          <ButtonLink to="/login" variant="outline" size="lg">Já tenho conta</ButtonLink>
         </div>
-        <div class="text-muted-foreground mt-8 flex items-center gap-4 text-sm">
-          <span>12ms latência</span>
-          <span>Moderação com bots</span>
-          <span>Feito para comunidades</span>
-        </div>
+        <ul class="text-muted-foreground mt-8 flex flex-wrap gap-x-5 gap-y-2 text-sm">
+          <li class="flex items-center gap-1.5">
+            <Check class="text-brand-text h-4 w-4" />
+            Conversas em tempo real
+          </li>
+          <li class="flex items-center gap-1.5">
+            <Check class="text-brand-text h-4 w-4" />
+            Chamadas no navegador
+          </li>
+          <li class="flex items-center gap-1.5">
+            <Check class="text-brand-text h-4 w-4" />
+            Tema claro e escuro
+          </li>
+        </ul>
       </div>
 
-      <div class="bg-card border-border overflow-hidden rounded-2xl border shadow-2xl">
-        <div class="border-border text-muted-foreground flex h-10 items-center gap-2 border-b px-4 text-xs">
-          <Hash class="h-4 w-4" /> mídia
-          <span class="ml-2 truncate">Corta pra mim Persival... Olha essas ibagens!</span>
+      <div class="border-border bg-card overflow-hidden rounded-2xl border shadow-2xl">
+        <div class="border-border flex h-11 items-center gap-2 border-b px-4">
+          <span class="bg-brand flex h-6 w-6 items-center justify-center rounded-lg">
+            <HermesMark class="h-3 w-auto text-brand-foreground" />
+          </span>
+          <span class="text-muted-foreground text-xs font-semibold">Clã do Café</span>
+          <span class="text-muted-foreground ml-auto text-[11px]">3 pessoas online</span>
         </div>
         <div class="flex">
-          <div class="bg-muted/50 text-muted-foreground w-40 space-y-1 p-3 text-[13px]">
-            <p class="px-1 text-[11px] font-bold">SERVIDOR</p>
-            <p class="bg-accent text-accent-foreground rounded px-2 py-1"># regras</p>
-            <p class="px-2 py-1"># avisos</p>
-            <p class="px-2 py-1"># boas-vindas</p>
-            <p class="mt-2 px-1 text-[11px] font-bold">HOME</p>
-            <p class="bg-accent text-accent-foreground rounded px-2 py-1"># mídia</p>
-            <p class="flex items-center gap-1 px-2 py-1"><Volume2 class="h-3 w-3" /> Discussões</p>
+          <div class="border-border bg-muted/40 text-muted-foreground hidden w-36 shrink-0 space-y-1 border-r p-3 text-[13px] sm:block">
+            <p class="px-1 text-[10px] font-bold tracking-wide uppercase">Canais</p>
+            <p class="bg-accent text-accent-foreground flex items-center gap-1 rounded-md px-2 py-1">
+              <Hash class="h-3 w-3" /> geral
+            </p>
+            <p class="flex items-center gap-1 px-2 py-1">
+              <Hash class="h-3 w-3" /> projetos
+            </p>
+            <p class="flex items-center gap-1 px-2 py-1">
+              <Volume2 class="h-3 w-3" /> café
+            </p>
+            <p class="text-brand-text mt-2 flex items-center gap-1 px-2 py-1 text-[11px] font-semibold">
+              <Phone class="h-3 w-3" /> 2 na chamada
+            </p>
           </div>
-          <div class="flex-1 space-y-3 p-4">
-            <div class="overflow-hidden rounded-lg border border-border">
-              <img src="https://images.unsplash.com/photo-1580327344181-c1163234e5a0?q=80&w=800&auto=format&fit=crop" alt="preview" class="h-36 w-full object-cover" />
-            </div>
+          <div class="min-w-0 flex-1 space-y-3 p-4">
             <div class="flex gap-2">
-              <div class="bg-muted text-muted-foreground flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold">MC</div>
-              <div>
-                <p class="text-foreground text-sm font-semibold">Monkey Coffee <span class="text-muted-foreground ml-1 text-[11px]">Ontem às 21:15</span></p>
-                <p class="text-muted-foreground text-sm">hytale top</p>
+              <div class="bg-brand text-brand-foreground flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold">
+                AC
+              </div>
+              <div class="min-w-0">
+                <p class="text-foreground text-sm font-semibold">
+                  Aline
+                  <span class="text-muted-foreground ml-1 text-[10px] font-normal">09:42</span>
+                </p>
+                <p class="text-muted-foreground text-sm">Bom dia! O canal de voz já está aberto.</p>
               </div>
             </div>
             <div class="flex gap-2">
-              <div class="bg-muted text-muted-foreground flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold">JO</div>
-              <div>
-                <p class="text-foreground text-sm font-semibold">João <span class="text-muted-foreground ml-1 text-[11px]">11:31</span></p>
-                <p class="text-muted-foreground text-sm">capítulo 1 do modo aventura em outubro</p>
+              <div class="bg-muted text-muted-foreground flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold">
+                JO
+              </div>
+              <div class="min-w-0">
+                <p class="text-foreground text-sm font-semibold">
+                  João
+                  <span class="text-muted-foreground ml-1 text-[10px] font-normal">09:43</span>
+                </p>
+                <p class="text-muted-foreground text-sm">Entrando. Alguém testou o compartilhamento de tela?</p>
               </div>
             </div>
             <div class="bg-muted text-muted-foreground flex items-center gap-2 rounded-lg px-3 py-2 text-sm">
-              <Smile class="h-4 w-4" /> Conversar em #mídia
+              <Hash class="h-3.5 w-3.5" />
+              Conversar em #geral
             </div>
           </div>
         </div>

@@ -4,7 +4,9 @@ import { serverApi } from '@/features/servers/services/server.api'
 import {
   backendGuildToGuild,
   backendGuildToServer,
+  type BackendChannel,
   type BackendGuild,
+  type CreateChannelInput,
   type CreateGuildInput,
   type Guild,
   type Server,
@@ -17,6 +19,7 @@ export const useServersStore = defineStore('servers', () => {
   const activeChannelId = ref('')
   const loading = ref(false)
   const creating = ref(false)
+  const creatingChannel = ref(false)
   const error = ref('')
 
   const guilds = computed<Guild[]>(() =>
@@ -104,6 +107,24 @@ export const useServersStore = defineStore('servers', () => {
     return res.body
   }
 
+  async function createChannel(
+    guildId: string,
+    input: CreateChannelInput,
+  ): Promise<BackendChannel | null> {
+    creatingChannel.value = true
+    error.value = ''
+    const res = await serverApi.createChannel(guildId, input)
+    creatingChannel.value = false
+    if (!res.success) {
+      error.value = res.message
+      handleUnauthorized(res.status)
+      return null
+    }
+    const guild = rawGuilds.value.find((item) => item.id === guildId)
+    if (guild) guild.channels = [...guild.channels, res.body]
+    return res.body
+  }
+
   return {
     rawGuilds,
     guilds,
@@ -112,12 +133,14 @@ export const useServersStore = defineStore('servers', () => {
     activeChannelId,
     loading,
     creating,
+    creatingChannel,
     error,
     refresh,
     load,
     selectGuild,
     selectChannel,
     createGuild,
+    createChannel,
     resolveIds,
     firstChannelOf,
   }
