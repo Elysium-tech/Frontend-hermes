@@ -24,7 +24,10 @@ provide(fieldContextKey, {
 
 <template>
   <div :class="cn('space-y-1.5', $props.class)">
-    <Label :for="id">{{ label }}</Label>
+    <div class="flex items-center justify-between gap-2">
+      <Label :for="id">{{ label }}</Label>
+      <slot name="action" />
+    </div>
     <slot />
     <p v-if="error" :id="errorId" class="text-destructive text-xs">{{ error }}</p>
     <p v-else-if="hint" :id="hintId" class="text-muted-foreground text-xs">{{ hint }}</p>

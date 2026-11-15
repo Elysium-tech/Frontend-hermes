@@ -9,6 +9,7 @@ import Input from '@/shared/components/ui/Input.vue'
 import PasswordInput from '@/shared/components/ui/PasswordInput.vue'
 import { LoginSchema } from '@/features/auth/types/auth.schema'
 import { useAuthStore } from '@/features/auth/state/useAuthStore'
+import { ROUTES } from '@/shared/constants/routes'
 
 const router = useRouter()
 const route = useRoute()
@@ -49,6 +50,14 @@ async function submit() {
           />
         </FormField>
         <FormField label="Senha" :error="fieldErrors.password">
+          <template #action>
+            <RouterLink
+              :to="ROUTES.forgotPassword"
+              class="text-brand-text focus-brand rounded-sm text-xs font-semibold hover:underline"
+            >
+              Esqueci minha senha
+            </RouterLink>
+          </template>
           <PasswordInput
             v-model="form.password"
             placeholder="Sua senha"
