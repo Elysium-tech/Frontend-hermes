@@ -7,7 +7,7 @@ on:
     branches: [main, homolog]
 
 jobs:
-  build:
+  test-and-build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -18,14 +18,28 @@ jobs:
         with:
           node-version: 22
       - run: pnpm install --no-frozen-lockfile
-      - run: pnpm build
+      - run: pnpm test
+      - name: Build Frontend
+        env:
+          VITE_API_URL: ${{ github.ref_name == 'homolog' && 'https://api-homolog.hermes.elysiummcz.qd.je' || 'https://api.hermes.elysiummcz.qd.je' }}
+          VITE_SOCKET_URL: ${{ github.ref_name == 'homolog' && 'https://api-homolog.hermes.elysiummcz.qd.je' || 'https://api.hermes.elysiummcz.qd.je' }}
+        run: pnpm build
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/homolog')
+        with:
+          name: frontend-dist
+          path: dist/
 
   deploy:
-    needs: build
+    needs: test-and-build
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/homolog')
     runs-on: ubuntu-latest
     steps:
-      - name: Deploy via SSH
+      - uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: dist/
+      - name: Deploy dist via rsync over SSH
         env:
           SSH_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
           SSH_HOST: ${{ secrets.SSH_HOST }}
@@ -35,14 +49,8 @@ jobs:
           printf '%s\n' "$SSH_KEY" > ~/.ssh/id_key
           chmod 600 ~/.ssh/id_key
           if [ "${{ github.ref_name }}" = "main" ]; then
-            APP_DIR="/opt/hermes/frontend"
+            DIST_DIR="/opt/hermes/frontend/dist"
           else
-            APP_DIR="/opt/hermes-homolog/frontend"
+            DIST_DIR="/opt/hermes-homolog/frontend/dist"
           fi
-          ssh -i ~/.ssh/id_key -o StrictHostKeyChecking=accept-new "$SSH_USER@$SSH_HOST" "
-            set -e
-            cd $APP_DIR
-            git pull --ff-only origin ${{ github.ref_name }}
-            pnpm install --no-frozen-lockfile
-            NODE_OPTIONS='--max-old-space-size=1536' pnpm build
-          "
+          rsync -az --delete -e "ssh -i ~/.ssh/id_key -o StrictHostKeyChecking=accept-new" dist/ "$SSH_USER@$SSH_HOST:$DIST_DIR/"
