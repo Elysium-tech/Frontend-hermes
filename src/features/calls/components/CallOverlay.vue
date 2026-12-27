@@ -1,11 +1,16 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useEventListener, useIntervalFn } from '@vueuse/core'
 import {
   ArrowLeft,
+  ChevronDown,
+  ChevronUp,
   Loader2,
+  Maximize2,
+  MessageSquare,
   Mic,
   MicOff,
+  Minimize2,
   MonitorOff,
   MonitorUp,
   Phone,
@@ -16,30 +21,48 @@ import {
 import Avatar from '@/shared/components/ui/Avatar.vue'
 import Button from '@/shared/components/ui/Button.vue'
 import RemotePeerTile from '@/features/calls/components/RemotePeerTile.vue'
+import StreamVideo from '@/features/calls/components/StreamVideo.vue'
+import CallChat from '@/features/calls/components/CallChat.vue'
 import { useCallStore } from '@/features/calls/state/useCallStore'
 import { useAuthStore } from '@/features/auth/state/useAuthStore'
 import { useMembersStore } from '@/features/members/state/useMembersStore'
+import { userColor } from '@/shared/utils/user-color'
 
-const props = defineProps<{
-  guildId: string
-  channelId: string
-  channelName?: string
-  guildName?: string
+const props = withDefaults(
+  defineProps<{
+    guildId: string
+    channelId: string
+    channelName?: string
+    guildName?: string
+    mode?: 'fullscreen' | 'dock'
+  }>(),
+  { mode: 'fullscreen' },
+)
+
+const emit = defineEmits<{
+  (e: 'minimize'): void
+  (e: 'expand'): void
 }>()
-
-const emit = defineEmits<{ (e: 'ended'): void }>()
 
 const call = useCallStore()
 const auth = useAuthStore()
 const members = useMembersStore()
-const localVideo = ref<HTMLVideoElement | null>(null)
 const startedAt = ref(0)
 const now = ref(Date.now())
+const showChat = ref(false)
+const collapsed = ref(false)
+const focusedUserId = ref<string | null>(null)
 
+const isDock = computed(() => props.mode === 'dock')
 const displayName = computed(() => auth.displayName || 'Você')
 const remoteParticipants = computed(() => call.remoteParticipants)
 const canShareScreen = computed(() => Boolean(navigator.mediaDevices?.getDisplayMedia))
 const participantCount = computed(() => call.participants.length)
+const localPreviewStream = computed(() => (call.sharing ? call.screenStream : call.localStream))
+const roomParticipants = computed(() => call.participantsForChannel(props.channelId))
+const remoteSharers = computed(() =>
+  call.sharingPeers.filter((id) => remoteParticipants.value.includes(id)),
+)
 
 const phaseLabel = computed(() => {
   switch (call.phase) {
@@ -70,10 +93,45 @@ const memberNames = computed(
         .map((member) => [member.id, member.name]),
     ),
 )
+const memberColors = computed(
+  () =>
+    new Map(
+      members.groups
+        .flatMap((group) => group.members)
+        .map((member) => [member.id, member.color ?? null]),
+    ),
+)
 
-function nameOf(userId: string) {
-  return memberNames.value.get(userId) ?? userId.slice(0, 8)
+function rawColorOf(userId: string): string | null {
+  if (!userId) return null
+  if (userId === call.selfId) return auth.user?.nameColor ?? null
+  const profile = roomParticipants.value.find((participant) => participant.userId === userId)
+  if (profile) return profile.color ?? null
+  return memberColors.value.get(userId) ?? null
 }
+
+function colorOf(userId: string): string {
+  return userColor(userId || nameOf(userId), rawColorOf(userId))
+}
+
+function nameOf(userId: string): string {
+  if (!userId) return 'Participante'
+  if (userId === call.selfId) return displayName.value
+  const profile = roomParticipants.value.find((participant) => participant.userId === userId)
+  return (
+    profile?.displayName ||
+    profile?.username ||
+    memberNames.value.get(userId) ||
+    userId.slice(0, 8)
+  )
+}
+
+const focusedStream = computed<MediaStream | null>(() => {
+  const id = focusedUserId.value
+  if (!id) return null
+  return id === call.selfId ? call.screenStream : (call.remoteStreams[id] ?? null)
+})
+const focusedName = computed(() => nameOf(focusedUserId.value ?? ''))
 
 useIntervalFn(() => (now.value = Date.now()), 1000)
 
@@ -81,79 +139,118 @@ watch(
   () => call.phase,
   (phase) => {
     if (phase === 'active' && !startedAt.value) startedAt.value = Date.now()
-    if (phase === 'idle' || phase === 'ended') startedAt.value = 0
+    if (phase === 'idle' || phase === 'ended') {
+      startedAt.value = 0
+      focusedUserId.value = null
+      collapsed.value = false
+    }
   },
 )
 
-async function syncLocalPreview() {
-  await nextTick()
-  if (!localVideo.value) return
-  localVideo.value.srcObject = call.sharing ? call.screenStream : call.localStream
-}
-
 watch(
-  [() => call.phase, () => call.localStream, () => call.screenStream, () => call.sharing],
-  syncLocalPreview,
+  [() => call.sharing, () => call.sharingPeers, focusedUserId, () => call.phase],
+  () => {
+    const id = focusedUserId.value
+    if (!id) return
+    const stillSharing =
+      call.phase === 'active' &&
+      (id === call.selfId ? call.sharing : call.isSharing(id))
+    if (!stillSharing) focusedUserId.value = null
+  },
 )
+
+useEventListener(document, 'keydown', (event) => {
+  if (event.key !== 'Escape') return
+  if (document.querySelector('dialog[open]')) return
+  if (focusedUserId.value) {
+    focusedUserId.value = null
+    return
+  }
+  if (showChat.value) {
+    showChat.value = false
+    return
+  }
+  if (!isDock.value) emit('minimize')
+})
 
 async function handleStart() {
   await call.start(props.guildId, props.channelId)
-  await syncLocalPreview()
 }
 
 function handleEnd() {
   call.end()
 }
 
-function handleClose() {
-  if (call.phase === 'active' || call.phase === 'connecting') call.end()
+function handleCancel() {
+  call.end()
   call.reset()
-  emit('ended')
+  if (!isDock.value) emit('minimize')
 }
 
-useEventListener(document, 'keydown', (event) => {
-  if (event.key === 'Escape') handleClose()
-})
+function handleMinimize() {
+  emit('minimize')
+}
 
 onMounted(() => {
   if (!members.groups.length) void members.load(props.channelId)
-})
-
-onBeforeUnmount(() => {
-  if (call.phase === 'active' || call.phase === 'connecting') call.end()
-  call.reset()
+  void call.loadGuildParticipants(props.guildId)
 })
 </script>
 
 <template>
-  <div class="fixed inset-0 z-50 flex flex-col bg-neutral-950 text-white">
-    <header class="flex items-center justify-between gap-4 border-b border-white/10 px-4 py-3 sm:px-6">
-      <div class="flex min-w-0 items-center gap-3">
+  <div
+    v-if="!isDock || call.phase === 'active' || call.phase === 'connecting'"
+    :class="
+      isDock
+        ? 'dark fixed right-4 bottom-4 z-40 flex max-h-[80vh] w-[min(24rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-white/10 bg-neutral-950 text-white shadow-2xl'
+        : 'dark fixed inset-0 z-50 flex flex-col bg-neutral-950 text-white'
+    "
+  >
+    <header
+      :class="
+        isDock
+          ? 'flex shrink-0 items-center justify-between gap-2 border-b border-white/10 px-3 py-2'
+          : 'flex items-center justify-between gap-4 border-b border-white/10 px-4 py-3 sm:px-6'
+      "
+    >
+      <div class="flex min-w-0 items-center gap-2">
         <button
+          v-if="!isDock"
           type="button"
           class="focus-brand flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-neutral-300 transition hover:bg-white/10 hover:text-white"
-          aria-label="Voltar ao canal"
-          title="Voltar ao canal"
-          @click="handleClose"
+          aria-label="Voltar ao servidor"
+          title="Voltar ao servidor"
+          @click="handleMinimize"
         >
           <ArrowLeft class="h-5 w-5" />
         </button>
         <div class="min-w-0">
-          <p class="truncate text-[11px] font-semibold tracking-wide text-neutral-400 uppercase">
+          <p
+            v-if="!isDock"
+            class="truncate text-[11px] font-semibold tracking-wide text-neutral-400 uppercase"
+          >
             {{ guildName || 'Servidor' }}
           </p>
-          <h1 class="truncate text-base font-bold sm:text-lg">#{{ channelName || 'chamada' }}</h1>
+          <h1
+            :class="
+              isDock
+                ? 'truncate text-sm font-bold'
+                : 'truncate text-base font-bold sm:text-lg'
+            "
+          >
+            #{{ channelName || 'chamada' }}
+          </h1>
         </div>
       </div>
-      <div class="flex shrink-0 items-center gap-2">
+      <div class="flex shrink-0 items-center gap-1.5">
         <span
           v-if="call.phase === 'active'"
-          class="rounded-full bg-white/10 px-2.5 py-1 text-xs font-semibold tabular-nums"
+          class="rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-semibold tabular-nums"
         >
           {{ elapsed }}
         </span>
         <span
-          class="rounded-full px-2.5 py-1 text-xs font-semibold"
+          class="rounded-full px-2 py-0.5 text-[11px] font-semibold"
           :class="
             call.phase === 'active'
               ? 'bg-emerald-500/15 text-emerald-300'
@@ -166,12 +263,45 @@ onBeforeUnmount(() => {
             · {{ participantCount }} {{ participantCount === 1 ? 'pessoa' : 'pessoas' }}
           </template>
         </span>
+        <button
+          v-if="call.phase === 'active'"
+          type="button"
+          class="focus-brand flex h-8 w-8 items-center justify-center rounded-lg text-neutral-300 transition hover:bg-white/10 hover:text-white"
+          :class="showChat && 'bg-white/10 text-white'"
+          :aria-label="showChat ? 'Fechar chat da chamada' : 'Abrir chat da chamada'"
+          :aria-pressed="showChat"
+          title="Chat da chamada"
+          @click="showChat = !showChat"
+        >
+          <MessageSquare class="h-4 w-4" />
+        </button>
+        <button
+          v-if="isDock"
+          type="button"
+          class="focus-brand flex h-8 w-8 items-center justify-center rounded-lg text-neutral-300 transition hover:bg-white/10 hover:text-white"
+          aria-label="Expandir chamada"
+          title="Expandir chamada"
+          @click="emit('expand')"
+        >
+          <Maximize2 class="h-4 w-4" />
+        </button>
+        <button
+          v-if="isDock && call.phase === 'active'"
+          type="button"
+          class="focus-brand flex h-8 w-8 items-center justify-center rounded-lg text-neutral-300 transition hover:bg-white/10 hover:text-white"
+          :aria-label="collapsed ? 'Expandir painel' : 'Recolher painel'"
+          :title="collapsed ? 'Expandir painel' : 'Recolher painel'"
+          @click="collapsed = !collapsed"
+        >
+          <ChevronUp v-if="collapsed" class="h-4 w-4" />
+          <ChevronDown v-else class="h-4 w-4" />
+        </button>
       </div>
     </header>
 
-    <main class="flex flex-1 flex-col items-center justify-center gap-4 overflow-y-auto px-4 py-6 sm:px-6">
-      <template v-if="call.phase === 'idle'">
-        <div class="flex h-16 w-16 items-center justify-center rounded-2xl bg-brand-soft text-brand">
+    <template v-if="call.phase === 'idle' && !isDock">
+      <main class="flex flex-1 flex-col items-center justify-center gap-4 overflow-y-auto px-4 py-6 sm:px-6">
+        <div class="bg-brand-soft text-brand flex h-16 w-16 items-center justify-center rounded-2xl">
           <Phone class="h-7 w-7" />
         </div>
         <div class="max-w-md text-center">
@@ -181,102 +311,232 @@ onBeforeUnmount(() => {
             qualquer momento.
           </p>
         </div>
+
+        <div
+          v-if="roomParticipants.length"
+          class="w-full max-w-md rounded-xl border border-white/10 bg-white/5 p-3"
+        >
+          <p class="text-[11px] font-bold tracking-wide text-neutral-400 uppercase">
+            Na chamada · {{ roomParticipants.length }}
+          </p>
+          <ul class="mt-2 space-y-1.5">
+            <li
+              v-for="participant in roomParticipants"
+              :key="participant.userId"
+              class="flex items-center gap-2"
+            >
+              <Avatar
+                :src="participant.avatarUrl ?? undefined"
+                :fallback="(participant.displayName || participant.username || '?').slice(0, 2).toUpperCase()"
+                class="h-7 w-7 text-[10px]"
+              />
+              <span
+                class="truncate text-sm font-semibold"
+                :style="{ color: userColor(participant.userId, participant.color) }"
+              >
+                {{ participant.displayName || participant.username || 'Participante' }}
+              </span>
+            </li>
+          </ul>
+        </div>
+
         <div class="flex flex-wrap items-center justify-center gap-2">
           <Button size="lg" @click="handleStart">
             <Phone class="h-4 w-4" />
             Entrar na chamada
           </Button>
-          <Button variant="ghost" size="lg" class="text-neutral-300 hover:text-white" @click="handleClose">
+          <Button
+            variant="ghost"
+            size="lg"
+            class="text-neutral-300 hover:text-white"
+            @click="handleMinimize"
+          >
             Voltar ao canal
           </Button>
         </div>
         <p v-if="call.mediaError" class="max-w-md text-center text-sm text-amber-300">
           {{ call.mediaError }}
         </p>
-      </template>
+      </main>
+    </template>
 
-      <template v-else-if="call.phase === 'connecting'">
-        <Loader2 class="h-8 w-8 animate-spin text-brand" />
-        <p class="text-sm text-neutral-300">Preparando dispositivos e conectando...</p>
-        <Button variant="outline" size="sm" class="border-white/20 bg-transparent text-white hover:bg-white/10" @click="handleClose">
+    <template v-else-if="call.phase === 'connecting'">
+      <main
+        :class="
+          isDock
+            ? 'flex flex-col items-center gap-2 px-4 py-3'
+            : 'flex flex-1 flex-col items-center justify-center gap-4 overflow-y-auto px-4 py-6 sm:px-6'
+        "
+      >
+        <Loader2 class="text-brand h-8 w-8 animate-spin" />
+        <p class="text-sm text-neutral-300">
+          {{ isDock ? 'Conectando...' : 'Preparando dispositivos e conectando...' }}
+        </p>
+        <Button
+          variant="outline"
+          size="sm"
+          class="border-white/20 bg-transparent text-white hover:bg-white/10"
+          @click="handleCancel"
+        >
           Cancelar
         </Button>
         <p v-if="call.mediaError" class="max-w-md text-center text-sm text-amber-300">
           {{ call.mediaError }}
         </p>
-      </template>
+      </main>
+    </template>
 
-      <template v-else-if="call.phase === 'active'">
+    <template v-else-if="call.phase === 'active'">
+      <div class="flex min-h-0 flex-1" :class="isDock ? 'flex-col' : 'flex-row'">
         <div
-          class="grid w-full gap-3"
-          :class="remoteParticipants.length ? 'max-w-5xl sm:grid-cols-2' : 'max-w-2xl'"
+          v-if="!isDock || !collapsed"
+          class="flex min-w-0 flex-1 flex-col items-center justify-center gap-3 overflow-y-auto"
+          :class="isDock ? 'max-h-[50vh] px-2.5 py-2.5' : 'px-4 py-6 sm:px-6'"
         >
-          <div class="relative overflow-hidden rounded-xl bg-neutral-900 ring-1 ring-white/10">
-            <video
-              ref="localVideo"
-              autoplay
-              playsinline
-              muted
-              class="aspect-video w-full object-cover"
-              :class="!call.hasLocalVideo && 'opacity-0'"
+          <div
+            class="grid w-full gap-3"
+            :class="
+              isDock
+                ? remoteParticipants.length
+                  ? 'grid-cols-2 gap-2'
+                  : 'grid-cols-1'
+                : remoteParticipants.length
+                  ? 'max-w-5xl sm:grid-cols-2'
+                  : 'max-w-2xl'
+            "
+          >
+            <div
+              class="relative overflow-hidden rounded-xl bg-neutral-900 transition-shadow"
+              :class="call.isSpeaking(call.selfId) ? 'ring-2 ring-emerald-400' : 'ring-1 ring-white/10'"
+            >
+              <StreamVideo
+                :stream="localPreviewStream"
+                muted
+                class="aspect-video w-full object-cover"
+                :class="!call.hasLocalVideo && 'opacity-0'"
+              />
+              <div
+                v-if="!call.hasLocalVideo"
+                class="absolute inset-0 flex flex-col items-center justify-center gap-2"
+              >
+                <Avatar
+                  :src="auth.user?.avatarUrl ?? undefined"
+                  :fallback="auth.initials || 'EU'"
+                  class="h-20 w-20 text-2xl"
+                />
+                <p class="text-sm font-semibold" :style="{ color: colorOf(call.selfId || displayName) }">
+                  {{ displayName }}
+                </p>
+              </div>
+              <div
+                class="absolute bottom-2 left-2 flex items-center gap-2 rounded-md bg-black/60 px-2 py-1 text-xs"
+              >
+                <MicOff v-if="!call.micOn" class="h-3.5 w-3.5 text-red-400" />
+                <Mic v-else class="h-3.5 w-3.5" />
+                <span class="font-semibold" :style="{ color: colorOf(call.selfId || displayName) }">
+                  {{ displayName }}
+                </span>
+                <span class="text-neutral-400">(você)</span>
+                <span v-if="call.sharing" class="text-emerald-400">· compartilhando</span>
+              </div>
+              <span
+                v-if="call.sharing"
+                class="absolute top-2 left-2 inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-1 text-[11px] font-semibold text-emerald-300"
+              >
+                <MonitorUp class="h-3.5 w-3.5" />
+                Ao vivo
+              </span>
+              <button
+                v-if="call.sharing"
+                type="button"
+                class="focus-brand absolute top-2 right-2 flex h-8 w-8 items-center justify-center rounded-lg bg-black/60 text-white transition hover:bg-black/80"
+                aria-label="Ver sua tela em tela cheia"
+                title="Focar sua tela"
+                @click="focusedUserId = call.selfId"
+              >
+                <Maximize2 class="h-4 w-4" />
+              </button>
+            </div>
+
+            <RemotePeerTile
+              v-for="id in remoteParticipants"
+              :key="id"
+              :user-id="id"
+              :name="nameOf(id)"
+              :color="rawColorOf(id)"
+              :stream="call.remoteStreams[id]"
+              :speaking="call.isSpeaking(id)"
+              :sharing="call.isSharing(id)"
+              @focus-share="focusedUserId = $event"
             />
-            <div
-              v-if="!call.hasLocalVideo"
-              class="absolute inset-0 flex flex-col items-center justify-center gap-2"
-            >
-              <Avatar :fallback="auth.initials || 'EU'" class="h-20 w-20 text-2xl" />
-              <p class="text-sm text-neutral-300">{{ displayName }}</p>
-            </div>
-            <div
-              class="absolute bottom-2 left-2 flex items-center gap-2 rounded-md bg-black/60 px-2 py-1 text-xs"
-            >
-              <MicOff v-if="!call.micOn" class="h-3.5 w-3.5 text-red-400" />
-              <Mic v-else class="h-3.5 w-3.5" />
-              {{ displayName }}
-              <span class="text-neutral-400">(você)</span>
-              <span v-if="call.sharing" class="text-emerald-400">· compartilhando</span>
-            </div>
           </div>
 
-          <RemotePeerTile
-            v-for="id in remoteParticipants"
-            :key="id"
-            :user-id="id"
-            :name="nameOf(id)"
-            :stream="call.remoteStreams[id]"
-          />
+          <button
+            v-if="remoteSharers.length && !focusedUserId"
+            type="button"
+            class="focus-brand inline-flex items-center gap-2 rounded-lg bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/25"
+            @click="focusedUserId = remoteSharers[0]"
+          >
+            <MonitorUp class="h-4 w-4" />
+            <span :style="{ color: colorOf(remoteSharers[0]) }">{{ nameOf(remoteSharers[0]) }}</span>
+            está compartilhando — ver em tela cheia
+            <Maximize2 class="h-3.5 w-3.5" />
+          </button>
+
+          <p v-if="!remoteParticipants.length" class="text-center text-xs text-neutral-400">
+            Você é a primeira pessoa na chamada. Compartilhe o link do canal para chamar alguém.
+          </p>
+          <p v-if="call.mediaError" class="text-center text-sm text-amber-300">
+            {{ call.mediaError }}
+          </p>
+          <p v-if="call.error" class="text-center text-sm text-amber-300">{{ call.error }}</p>
         </div>
 
-        <p v-if="!remoteParticipants.length" class="text-sm text-neutral-400">
-          Você é a primeira pessoa na chamada. Compartilhe o link do canal para chamar alguém.
-        </p>
-        <p v-if="call.mediaError" class="text-center text-sm text-amber-300">{{ call.mediaError }}</p>
-        <p v-if="call.error" class="text-center text-sm text-amber-300">{{ call.error }}</p>
-      </template>
+        <CallChat
+          v-if="showChat && (!isDock || !collapsed)"
+          :class="
+            isDock
+              ? 'max-h-56 shrink-0 border-t border-white/10'
+              : 'w-80 shrink-0 border-l border-white/10'
+          "
+        />
+      </div>
+    </template>
 
-      <template v-else>
+    <template v-else-if="!isDock">
+      <main class="flex flex-1 flex-col items-center justify-center gap-4 overflow-y-auto px-4 py-6 sm:px-6">
         <PhoneOff class="h-8 w-8 text-neutral-400" />
         <p class="text-sm text-neutral-300">Chamada encerrada.</p>
-        <p v-if="call.error" class="max-w-md text-center text-sm text-amber-300">{{ call.error }}</p>
+        <p v-if="call.error" class="max-w-md text-center text-sm text-amber-300">
+          {{ call.error }}
+        </p>
         <div class="flex flex-wrap items-center justify-center gap-2">
-          <Button variant="outline" class="border-white/20 bg-transparent text-white hover:bg-white/10" @click="handleStart">
+          <Button
+            variant="outline"
+            class="border-white/20 bg-transparent text-white hover:bg-white/10"
+            @click="handleStart"
+          >
             Tentar novamente
           </Button>
-          <Button variant="ghost" class="text-neutral-300 hover:text-white" @click="handleClose">
+          <Button variant="ghost" class="text-neutral-300 hover:text-white" @click="handleMinimize">
             Voltar ao canal
           </Button>
         </div>
-      </template>
-    </main>
+      </main>
+    </template>
 
     <footer
       v-if="call.phase === 'active'"
-      class="flex items-center justify-center gap-3 border-t border-white/10 px-6 py-4"
+      class="flex shrink-0 items-center justify-center border-t border-white/10"
+      :class="isDock ? 'gap-2 px-3 py-2' : 'gap-3 px-6 py-4'"
     >
       <button
         type="button"
-        class="focus-brand flex h-12 w-12 items-center justify-center rounded-full bg-white/10 transition hover:bg-white/20"
-        :class="!call.micOn && 'bg-red-500/20 text-red-400'"
+        class="focus-brand flex items-center justify-center rounded-full bg-white/10 transition hover:bg-white/20"
+        :class="[
+          isDock ? 'h-10 w-10' : 'h-12 w-12',
+          !call.micOn && 'bg-red-500/20 text-red-400',
+        ]"
         :aria-label="call.micOn ? 'Desligar microfone' : 'Ligar microfone'"
         :aria-pressed="call.micOn"
         :title="call.micOn ? 'Desligar microfone' : 'Ligar microfone'"
@@ -287,8 +547,11 @@ onBeforeUnmount(() => {
       </button>
       <button
         type="button"
-        class="focus-brand flex h-12 w-12 items-center justify-center rounded-full bg-white/10 transition hover:bg-white/20"
-        :class="!call.camOn && 'bg-red-500/20 text-red-400'"
+        class="focus-brand flex items-center justify-center rounded-full bg-white/10 transition hover:bg-white/20"
+        :class="[
+          isDock ? 'h-10 w-10' : 'h-12 w-12',
+          !call.camOn && 'bg-red-500/20 text-red-400',
+        ]"
         :aria-label="call.camOn ? 'Desligar câmera' : 'Ligar câmera'"
         :aria-pressed="call.camOn"
         :title="call.camOn ? 'Desligar câmera' : 'Ligar câmera'"
@@ -300,8 +563,8 @@ onBeforeUnmount(() => {
       <button
         v-if="canShareScreen"
         type="button"
-        class="focus-brand flex h-12 w-12 items-center justify-center rounded-full bg-white/10 transition hover:bg-white/20"
-        :class="call.sharing && 'bg-emerald-500/20 text-emerald-400'"
+        class="focus-brand flex items-center justify-center rounded-full bg-white/10 transition hover:bg-white/20"
+        :class="[isDock ? 'h-10 w-10' : 'h-12 w-12', call.sharing && 'bg-emerald-500/20 text-emerald-400']"
         :aria-label="call.sharing ? 'Parar compartilhamento de tela' : 'Compartilhar tela'"
         :aria-pressed="call.sharing"
         :title="call.sharing ? 'Parar compartilhamento' : 'Compartilhar tela'"
@@ -312,7 +575,8 @@ onBeforeUnmount(() => {
       </button>
       <button
         type="button"
-        class="focus-brand flex h-12 w-12 items-center justify-center rounded-full bg-red-500 text-white transition hover:bg-red-600"
+        class="focus-brand flex items-center justify-center rounded-full bg-red-500 text-white transition hover:bg-red-600"
+        :class="isDock ? 'h-10 w-10' : 'h-12 w-12'"
         aria-label="Encerrar chamada"
         title="Encerrar chamada"
         @click="handleEnd"
@@ -320,5 +584,45 @@ onBeforeUnmount(() => {
         <PhoneOff class="h-5 w-5" />
       </button>
     </footer>
+
+    <Teleport to="body">
+      <div
+        v-if="focusedUserId"
+        class="dark fixed inset-0 z-[60] flex flex-col bg-black text-white"
+      >
+        <header class="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 px-4 py-3">
+          <div class="flex min-w-0 items-center gap-2">
+            <MonitorUp class="h-4 w-4 shrink-0 text-emerald-400" />
+            <p class="truncate text-sm font-semibold">
+              Ao vivo ·
+              <span :style="{ color: colorOf(focusedUserId || focusedName) }">
+                {{ focusedName }}
+              </span>
+            </p>
+          </div>
+          <button
+            type="button"
+            class="focus-brand flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-neutral-300 transition hover:bg-white/10 hover:text-white"
+            aria-label="Sair da tela cheia"
+            title="Sair da tela cheia"
+            @click="focusedUserId = null"
+          >
+            <Minimize2 class="h-5 w-5" />
+          </button>
+        </header>
+        <div class="flex min-h-0 flex-1 items-center justify-center p-2">
+          <StreamVideo
+            v-if="focusedStream"
+            :stream="focusedStream"
+            :muted="focusedUserId === call.selfId"
+            class="h-full w-full object-contain"
+          />
+          <p v-else class="text-sm text-neutral-400">Aguardando o compartilhamento de tela...</p>
+        </div>
+        <p class="shrink-0 border-t border-white/10 px-4 py-2 text-center text-[11px] text-neutral-500">
+          Pressione Esc para sair da tela cheia
+        </p>
+      </div>
+    </Teleport>
   </div>
 </template>

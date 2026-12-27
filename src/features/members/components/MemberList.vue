@@ -4,6 +4,7 @@ import type { MemberGroup } from '@/features/members/types/member.schema'
 import Avatar from '@/shared/components/ui/Avatar.vue'
 import Badge from '@/shared/components/ui/Badge.vue'
 import { cn } from '@/shared/utils/cn'
+import { userColor } from '@/shared/utils/user-color'
 
 const props = defineProps<{ groups: MemberGroup[]; loading?: boolean; error?: string; flush?: boolean }>()
 
@@ -58,7 +59,10 @@ const total = computed(() =>
               :status="member.presence"
             />
             <div class="min-w-0 leading-tight">
-              <p class="text-foreground flex items-center gap-1.5 truncate text-[13px] font-semibold">
+              <p
+                class="flex items-center gap-1.5 truncate text-[13px] font-semibold"
+                :style="{ color: userColor(member.id, member.color) }"
+              >
                 {{ member.name }}
                 <Badge v-if="member.bot" variant="secondary">APP</Badge>
               </p>

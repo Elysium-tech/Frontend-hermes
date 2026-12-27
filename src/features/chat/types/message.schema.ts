@@ -3,6 +3,8 @@ import { z } from 'zod'
 export const MessageSchema = z.object({
   id: z.string(),
   author: z.string(),
+  authorId: z.string().optional(),
+  authorColor: z.string().nullable().optional(),
   avatar: z.string().optional(),
   fallback: z.string().default('??'),
   content: z.array(z.string()),
@@ -19,5 +21,11 @@ export const MessageSchema = z.object({
 export const ChatInputSchema = z.object({
   content: z.string().min(1, 'Digite uma mensagem').max(2000),
 })
+
+export interface TypingUser {
+  id: string
+  name: string
+  color?: string | null
+}
 
 export type Message = z.infer<typeof MessageSchema>

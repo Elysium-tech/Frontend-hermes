@@ -4,6 +4,7 @@ import { Check, Copy, Loader2, Reply } from '@lucide/vue'
 import type { Message } from '@/features/chat/types/message.schema'
 import Avatar from '@/shared/components/ui/Avatar.vue'
 import Badge from '@/shared/components/ui/Badge.vue'
+import { userColor } from '@/shared/utils/user-color'
 
 const props = defineProps<{
   message: Message & { pending?: boolean }
@@ -69,7 +70,12 @@ function reply() {
 
         <div class="min-w-0 flex-1">
           <div v-if="!grouped" class="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span class="text-foreground text-[15px] font-semibold">{{ message.author }}</span>
+            <span
+              class="text-[15px] font-semibold"
+              :style="{ color: userColor(message.authorId || message.author, message.authorColor) }"
+            >
+              {{ message.author }}
+            </span>
             <Badge v-if="message.isDev" variant="brand">DEV</Badge>
             <Badge v-for="badge in message.badges" :key="badge" variant="secondary">
               {{ badge }}

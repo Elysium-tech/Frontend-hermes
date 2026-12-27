@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
 import { ArrowUp, Loader2, X } from '@lucide/vue'
-import { ChatInputSchema } from '@/features/chat/types/message.schema'
+import { ChatInputSchema, type TypingUser } from '@/features/chat/types/message.schema'
+import { userColor } from '@/shared/utils/user-color'
 
 const props = defineProps<{
   channelName: string
   disabled?: boolean
   sending?: boolean
   replyTo?: { author: string; excerpt: string } | null
-  typingUsers?: string[]
+  typingUsers?: TypingUser[]
 }>()
 
 const emit = defineEmits<{
@@ -22,12 +23,7 @@ const error = ref('')
 const field = ref<HTMLTextAreaElement | null>(null)
 let lastTyping = 0
 
-const typingText = computed(() => {
-  const users = props.typingUsers ?? []
-  if (!users.length) return ''
-  if (users.length === 1) return `${users[0]} está digitando...`
-  return `${users.slice(0, 2).join(', ')} estão digitando...`
-})
+const typingUsers = computed(() => props.typingUsers ?? [])
 
 const canSend = computed(() => Boolean(draft.value.trim()) && !props.disabled && !props.sending)
 
@@ -81,7 +77,22 @@ defineExpose({ focus })
 
 <template>
   <div class="shrink-0 px-3 pt-1 pb-3 sm:px-4 sm:pb-4">
-    <p class="text-muted-foreground h-4 px-1 text-[11px]" aria-live="polite">{{ typingText }}</p>
+    <p class="text-muted-foreground h-4 px-1 text-[11px]" aria-live="polite">
+      <template v-if="typingUsers.length === 1">
+        <span
+          class="font-semibold"
+          :style="{ color: userColor(typingUsers[0].id, typingUsers[0].color) }"
+        >{{ typingUsers[0].name }}</span>
+        {{ ' ' }}está digitando...
+      </template>
+      <template v-else-if="typingUsers.length > 1">
+        <template v-for="(user, index) in typingUsers.slice(0, 2)" :key="user.id">
+          <span v-if="index > 0">, </span>
+          <span class="font-semibold" :style="{ color: userColor(user.id, user.color) }">{{ user.name }}</span>
+        </template>
+        {{ ' ' }}estão digitando...
+      </template>
+    </p>
 
     <div
       v-if="replyTo"

@@ -15,6 +15,9 @@ import ChatHeader from '@/features/chat/components/ChatHeader.vue'
 import MessageList from '@/features/chat/components/MessageList.vue'
 import ChatInput from '@/features/chat/components/ChatInput.vue'
 import MemberList from '@/features/members/components/MemberList.vue'
+import CallOverlay from '@/features/calls/components/CallOverlay.vue'
+import VoiceLobby from '@/features/calls/components/VoiceLobby.vue'
+import { useCallStore } from '@/features/calls/state/useCallStore'
 import Modal from '@/shared/components/ui/Modal.vue'
 import Card from '@/shared/components/ui/Card.vue'
 import Button from '@/shared/components/ui/Button.vue'
@@ -33,6 +36,7 @@ const servers = useServersStore()
 const chat = useChatStore()
 const members = useMembersStore()
 const auth = useAuthStore()
+const call = useCallStore()
 
 const isDesktop = useMediaQuery('(min-width: 1024px)')
 const showMembers = ref(true)
@@ -42,6 +46,9 @@ const showCreateChannel = ref(false)
 const replyTo = ref<{ author: string; excerpt: string } | null>(null)
 const composer = ref<{ focus: () => void } | null>(null)
 const initializing = ref(true)
+const pendingCallChannelId = ref<string | null>(null)
+const enteringCall = ref(false)
+const callFullscreen = ref(false)
 
 const routeServerId = computed(
   () => (props.serverId as string | undefined) ?? (route.params.serverId as string | undefined),
@@ -67,10 +74,35 @@ const hasMoreMessages = computed(() => Boolean(chat.nextCursor[chat.activeChanne
 const membersOpen = computed(() =>
   isDesktop.value ? showMembers.value : drawer.value === 'members',
 )
+const callActive = computed(() => call.isActive || call.isBusy)
+
+function channelNameFor(guildId: string, channelId: string): string {
+  const guild = servers.rawGuilds.find((item) => item.id === guildId)
+  return guild?.channels.find((channel) => channel.id === channelId)?.name ?? ''
+}
+
+const lobbyChannelName = computed(() =>
+  pendingCallChannelId.value && servers.activeGuildId
+    ? channelNameFor(servers.activeGuildId, pendingCallChannelId.value)
+    : '',
+)
+const lobbyParticipants = computed(() =>
+  pendingCallChannelId.value ? call.participantsForChannel(pendingCallChannelId.value) : [],
+)
+const lobbyError = computed(() =>
+  call.phase === 'active' || call.phase === 'connecting' ? '' : call.mediaError || call.error,
+)
+const callChannelName = computed(() =>
+  call.channelId ? channelNameFor(call.guildId, call.channelId) : '',
+)
+const callGuildName = computed(
+  () => servers.rawGuilds.find((item) => item.id === call.guildId)?.name ?? '',
+)
 
 async function activate(guildId: string, channelId: string) {
   servers.selectGuild(guildId)
   servers.selectChannel(channelId)
+  void call.loadGuildParticipants(guildId)
   if (!channelId) return
   await Promise.all([chat.setActive(channelId), members.load(channelId)])
 }
@@ -102,6 +134,21 @@ watch(isDesktop, (desktop) => {
   if (desktop) drawer.value = null
 })
 
+watch(
+  () => call.phase,
+  (phase) => {
+    if (phase !== 'active' && phase !== 'connecting') callFullscreen.value = false
+    if (
+      phase === 'ended' &&
+      call.error &&
+      call.guildId === servers.activeGuildId &&
+      call.channelId
+    ) {
+      pendingCallChannelId.value = call.channelId
+    }
+  },
+)
+
 watch([routeServerId, routeChannelId], async () => {
   drawer.value = null
   if (initializing.value || !servers.rawGuilds.length) return
@@ -127,10 +174,35 @@ function onSelectGuild(id: string) {
   router.push(`/servers/${id}/${servers.firstChannelOf(id)}`)
 }
 
+function openCallLobby(channelId: string) {
+  if (!channelId || !servers.activeGuildId) return
+  if (
+    (call.isActive || call.isBusy) &&
+    call.guildId === servers.activeGuildId &&
+    call.channelId === channelId
+  ) {
+    callFullscreen.value = true
+    return
+  }
+  pendingCallChannelId.value = channelId
+}
+
 function onJoinVoice(id: string) {
   drawer.value = null
-  servers.selectChannel(id)
-  if (servers.activeGuildId) router.push(`/calls/${servers.activeGuildId}/${id}`)
+  openCallLobby(id)
+}
+
+async function onEnterCall() {
+  const guildId = servers.activeGuildId
+  const channelId = pendingCallChannelId.value
+  if (!guildId || !channelId || enteringCall.value) return
+  enteringCall.value = true
+  await call.start(guildId, channelId)
+  enteringCall.value = false
+  if (call.phase === 'active' || call.phase === 'connecting') {
+    pendingCallChannelId.value = null
+    callFullscreen.value = false
+  }
 }
 
 async function onSend(content: string) {
@@ -183,10 +255,9 @@ async function onCreateChannel(input: CreateChannelInput) {
 }
 
 function startCall() {
-  const guildId = servers.activeGuildId
   const channelId = chat.activeChannelId
-  if (!guildId || !channelId) return
-  router.push(`/calls/${guildId}/${channelId}`)
+  if (!channelId) return
+  openCallLobby(channelId)
 }
 </script>
 
@@ -206,6 +277,7 @@ function startCall() {
       :guild-id="servers.activeGuildId"
       :can-share="canManage"
       :can-manage="canManage"
+      :voice-participants="call.participantsByChannel"
       @select="onSelectChannel"
       @join-voice="onJoinVoice"
       @create-channel="openCreateChannel"
@@ -311,7 +383,7 @@ function startCall() {
         :sending="chat.sending"
         :disabled="chat.loading || !hasChannel"
         :reply-to="replyTo"
-        :typing-users="chat.typingUsers"
+        :typing-users="chat.typingEntries"
         @send="onSend"
         @typing="onTyping"
         @cancel-reply="replyTo = null"
@@ -365,6 +437,7 @@ function startCall() {
         :guild-id="servers.activeGuildId"
         :can-share="canManage"
         :can-manage="canManage"
+        :voice-participants="call.participantsByChannel"
         @select="onSelectChannel"
         @join-voice="onJoinVoice"
         @create-channel="openCreateChannel"
@@ -379,5 +452,36 @@ function startCall() {
     >
       <MemberList flush :groups="members.groups" :loading="members.loading" :error="members.error" />
     </Modal>
+
+    <VoiceLobby
+      :open="Boolean(pendingCallChannelId)"
+      :channel-name="lobbyChannelName"
+      :participants="lobbyParticipants"
+      :error="lobbyError"
+      :entering="enteringCall"
+      @close="pendingCallChannelId = null"
+      @join="onEnterCall"
+    />
+
+    <template v-if="callActive">
+      <CallOverlay
+        v-if="callFullscreen"
+        mode="fullscreen"
+        :guild-id="call.guildId"
+        :channel-id="call.channelId"
+        :channel-name="callChannelName"
+        :guild-name="callGuildName"
+        @minimize="callFullscreen = false"
+      />
+      <CallOverlay
+        v-else
+        mode="dock"
+        :guild-id="call.guildId"
+        :channel-id="call.channelId"
+        :channel-name="callChannelName"
+        :guild-name="callGuildName"
+        @expand="callFullscreen = true"
+      />
+    </template>
   </div>
 </template>

@@ -12,6 +12,7 @@ import EditProfileForm from '@/features/profile/components/EditProfileForm.vue'
 import { profileService, type PublicProfile } from '@/features/profile/services/profile.api'
 import { backendStatusLabel, backendStatusToAvatar, type BackendStatus } from '@/features/profile/types/profile.schema'
 import { useAuthStore } from '@/features/auth/state/useAuthStore'
+import { userColor } from '@/shared/utils/user-color'
 
 const props = defineProps<{ id?: string }>()
 
@@ -39,6 +40,7 @@ async function load() {
       username: auth.user.username,
       displayName: auth.user.displayName,
       avatarUrl: auth.user.avatarUrl ?? null,
+      nameColor: auth.user.nameColor ?? null,
       bio: auth.user.bio ?? null,
       status: auth.user.status,
       createdAt: String(auth.user.createdAt),
@@ -56,6 +58,7 @@ async function save(input: {
   displayName?: string
   bio?: string | null
   avatarUrl?: string | null
+  nameColor?: string | null
   status?: BackendStatus
 }) {
   saving.value = true
@@ -133,7 +136,12 @@ watch(
           />
           <div class="min-w-0 flex-1">
             <div class="flex flex-wrap items-center gap-2">
-              <h1 class="truncate text-2xl font-extrabold">{{ profile.displayName }}</h1>
+              <h1
+                class="truncate text-2xl font-extrabold"
+                :style="{ color: userColor(profile.id || profile.username, profile.nameColor) }"
+              >
+                {{ profile.displayName }}
+              </h1>
               <Badge variant="brand">{{ backendStatusLabel(profile.status) }}</Badge>
             </div>
             <p class="text-muted-foreground text-sm">

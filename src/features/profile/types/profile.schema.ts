@@ -14,6 +14,12 @@ export const UpdateProfileSchema = z.object({
     .nullable()
     .optional()
     .or(z.literal('')),
+  nameColor: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/, 'Use uma cor válida (#RRGGBB)')
+    .nullable()
+    .optional()
+    .or(z.literal('')),
   status: z.enum(['ONLINE', 'OFFLINE', 'IDLE', 'DO_NOT_DISTURB']).optional(),
 })
 

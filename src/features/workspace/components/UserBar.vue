@@ -4,6 +4,7 @@ import { LogOut, Settings } from '@lucide/vue'
 import Avatar from '@/shared/components/ui/Avatar.vue'
 import { useAuthStore } from '@/features/auth/state/useAuthStore'
 import { backendStatusLabel, backendStatusToAvatar } from '@/features/profile/types/profile.schema'
+import { userColor } from '@/shared/utils/user-color'
 
 const router = useRouter()
 const auth = useAuthStore()
@@ -32,7 +33,10 @@ function goToProfile() {
         class="h-8 w-8 text-xs"
       />
       <span class="min-w-0 flex-1 leading-tight">
-        <span class="text-foreground block truncate text-[13px] font-semibold">
+        <span
+          class="block truncate text-[13px] font-semibold"
+          :style="{ color: userColor(auth.user?.id || auth.displayName, auth.user?.nameColor) }"
+        >
           {{ auth.displayName || '...' }}
         </span>
         <span class="text-muted-foreground block truncate text-[11px]">

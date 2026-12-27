@@ -3,6 +3,7 @@
 
 import { api } from '@/services/api'
 import type { ApiResponse } from '@/shared/types/api'
+import type { CallParticipant } from '@/features/calls/types/call.types'
 
 export const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
@@ -59,6 +60,20 @@ export async function fetchIceServers(): Promise<RTCIceServer[]> {
     // Endpoint ausente/offline: mantém fallback STUN.
   }
   return DEFAULT_ICE_SERVERS
+}
+
+/** Busca quem está em cada call da guild (pré-visualização antes de entrar). */
+export async function fetchGuildCallParticipants(
+  guildId: string,
+): Promise<Record<string, CallParticipant[]>> {
+  try {
+    const { data } = await api.get<ApiResponse<{ channels: Record<string, CallParticipant[]> }>>(
+      `/guilds/${encodeURIComponent(guildId)}/call-participants`,
+    )
+    return data.success ? (data.body?.channels ?? {}) : {}
+  } catch {
+    return {}
+  }
 }
 
 export interface LocalMediaOptions {

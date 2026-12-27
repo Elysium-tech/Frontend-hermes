@@ -8,6 +8,7 @@ export interface PublicProfile {
   username: string
   displayName: string
   avatarUrl: string | null
+  nameColor: string | null
   bio: string | null
   status: string
   createdAt: string

@@ -15,18 +15,15 @@ import {
   sendChatMessage,
   type ChatConnectionStatus,
 } from '@/features/chat/services/chat.socket'
-import type { Message } from '@/features/chat/types/message.schema'
+import type { Message, TypingUser } from '@/features/chat/types/message.schema'
 import { useAuthStore } from '@/features/auth/state/useAuthStore'
+import { useMembersStore } from '@/features/members/state/useMembersStore'
+import { newClientId } from '@/shared/utils/client-id'
 
 export type ChatMessage = Message & {
   clientMessageId?: string
   pending?: boolean
   channelId?: string
-}
-
-function newClientId(): string {
-  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID()
-  return `c-${Date.now()}-${Math.floor(Math.random() * 1e6)}`
 }
 
 let socketBound = false
@@ -36,7 +33,9 @@ export const useChatStore = defineStore('chat', () => {
   const lastMessageId = ref<Record<string, string>>({})
   const nextCursor = ref<Record<string, string | null>>({})
   const pendingByClientId = ref<Record<string, string>>({})
-  const typingByChannel = ref<Record<string, string[]>>({})
+  const typingByChannel = ref<Record<string, TypingUser[]>>({})
+  const typingTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  const members = useMembersStore()
   const loading = ref(false)
   const loadingMore = ref(false)
   const sending = ref(false)
@@ -45,7 +44,25 @@ export const useChatStore = defineStore('chat', () => {
   const connection = ref<ChatConnectionStatus>('disconnected')
 
   const messages = computed<ChatMessage[]>(() => byChannel.value[activeChannelId.value] ?? [])
-  const typingUsers = computed<string[]>(() => typingByChannel.value[activeChannelId.value] ?? [])
+  const typingEntries = computed<TypingUser[]>(() =>
+    (typingByChannel.value[activeChannelId.value] ?? []).map((user) =>
+      resolveTypingEntry(user.id, user.name, user.color),
+    ),
+  )
+  const typingUsers = computed<string[]>(() => typingEntries.value.map((user) => user.name))
+
+  function resolveTypingEntry(
+    userId: string,
+    fallbackName?: string,
+    fallbackColor?: string | null,
+  ): TypingUser {
+    const member = members.members.find((item) => item.id === userId)
+    return {
+      id: userId,
+      name: member?.name || fallbackName || userId.slice(0, 8),
+      color: member?.color ?? fallbackColor ?? null,
+    }
+  }
 
   function ensureChannel(channelId: string) {
     if (!byChannel.value[channelId]) byChannel.value[channelId] = []
@@ -91,15 +108,24 @@ export const useChatStore = defineStore('chat', () => {
       failPending(err.clientMessageId, err.error)
     })
     onChatTyping((info) => {
-      const list = typingByChannel.value[info.channelId] ?? []
-      if (!list.includes(info.user)) {
-        typingByChannel.value[info.channelId] = [...list, info.user]
+      const entry = resolveTypingEntry(info.user)
+      const current = typingByChannel.value[info.channelId] ?? []
+      const exists = current.some((item) => item.id === info.user)
+      typingByChannel.value[info.channelId] = exists
+        ? current.map((item) => (item.id === info.user ? { ...entry } : item))
+        : [...current, entry]
+      const timerKey = `${info.channelId}:${info.user}`
+      const existingTimer = typingTimers.get(timerKey)
+      if (existingTimer) clearTimeout(existingTimer)
+      typingTimers.set(
+        timerKey,
         setTimeout(() => {
-          typingByChannel.value[info.channelId] = (typingByChannel.value[info.channelId] ?? []).filter(
-            (u) => u !== info.user,
-          )
-        }, 3000)
-      }
+          typingByChannel.value[info.channelId] = (
+            typingByChannel.value[info.channelId] ?? []
+          ).filter((item) => item.id !== info.user)
+          typingTimers.delete(timerKey)
+        }, 3000),
+      )
     })
   }
 
@@ -235,6 +261,8 @@ export const useChatStore = defineStore('chat', () => {
     const optimistic: ChatMessage = {
       id: tempId,
       author: name,
+      authorId: auth.user?.id,
+      authorColor: auth.user?.nameColor ?? null,
       fallback,
       content: [text],
       timestamp: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
@@ -303,6 +331,8 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   function resetChat() {
+    typingTimers.forEach((timer) => clearTimeout(timer))
+    typingTimers.clear()
     byChannel.value = {}
     lastMessageId.value = {}
     nextCursor.value = {}
@@ -327,6 +357,7 @@ export const useChatStore = defineStore('chat', () => {
     nextCursor,
     pendingByClientId,
     typingUsers,
+    typingEntries,
     typingByChannel,
     load,
     loadMore,

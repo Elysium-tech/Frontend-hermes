@@ -27,6 +27,7 @@ export const UserSchema = z.object({
   username: z.string(),
   displayName: z.string(),
   avatarUrl: z.string().nullable().optional(),
+  nameColor: z.string().nullable().optional(),
   bio: z.string().nullable().optional(),
   status: z.string(),
   createdAt: z.string().or(z.date()),

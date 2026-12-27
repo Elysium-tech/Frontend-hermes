@@ -3,8 +3,11 @@ import { ref } from 'vue'
 import { Check, ChevronDown, Copy, Hash, Plus, Share2, UserPlus, Volume2 } from '@lucide/vue'
 import { onClickOutside } from '@vueuse/core'
 import type { Server } from '@/features/servers/types/server.schema'
+import type { CallParticipant } from '@/features/calls/types/call.types'
 import { cn } from '@/shared/utils/cn'
+import { userColor } from '@/shared/utils/user-color'
 import UserBar from '@/features/workspace/components/UserBar.vue'
+import Avatar from '@/shared/components/ui/Avatar.vue'
 import Button from '@/shared/components/ui/Button.vue'
 import Modal from '@/shared/components/ui/Modal.vue'
 import { inviteApi } from '@/features/invites/services/invite.api'
@@ -17,6 +20,7 @@ const props = defineProps<{
   canShare?: boolean
   canManage?: boolean
   flush?: boolean
+  voiceParticipants?: Record<string, CallParticipant[]>
 }>()
 
 const emit = defineEmits<{
@@ -38,6 +42,14 @@ onClickOutside(menu, () => (menuOpen.value = false))
 
 function iconFor(icon: string) {
   return icon === 'volume' ? Volume2 : Hash
+}
+
+function participantsFor(channelId: string): CallParticipant[] {
+  return props.voiceParticipants?.[channelId] ?? []
+}
+
+function initialsOf(participant: CallParticipant): string {
+  return (participant.displayName || participant.username || '?').slice(0, 2).toUpperCase()
 }
 
 function openCreate() {
@@ -179,21 +191,50 @@ async function copy() {
             Nenhum canal ainda.
           </p>
 
-          <button
-            v-for="channel in group.channels"
-            :key="channel.id"
-            type="button"
-            :class="
-              cn(
-                'focus-brand text-muted-foreground hover:bg-accent hover:text-accent-foreground mb-0.5 flex min-h-9 w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[14px]',
-                activeChannelId === channel.id && 'bg-accent text-foreground font-medium',
-              )
-            "
-            @click="channel.icon === 'volume' ? emit('join-voice', channel.id) : emit('select', channel.id)"
-          >
-            <component :is="iconFor(channel.icon)" class="h-4 w-4 shrink-0 opacity-70" />
-            <span class="truncate">{{ channel.name }}</span>
-          </button>
+          <div v-for="channel in group.channels" :key="channel.id" class="mb-0.5">
+            <button
+              type="button"
+              :class="
+                cn(
+                  'focus-brand text-muted-foreground hover:bg-accent hover:text-accent-foreground flex min-h-9 w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[14px]',
+                  activeChannelId === channel.id && 'bg-accent text-foreground font-medium',
+                )
+              "
+              @click="channel.icon === 'volume' ? emit('join-voice', channel.id) : emit('select', channel.id)"
+            >
+              <component :is="iconFor(channel.icon)" class="h-4 w-4 shrink-0 opacity-70" />
+              <span class="truncate">{{ channel.name }}</span>
+              <span
+                v-if="participantsFor(channel.id).length"
+                class="text-muted-foreground ml-auto shrink-0 text-[11px] tabular-nums"
+              >
+                {{ participantsFor(channel.id).length }}
+              </span>
+            </button>
+
+            <div
+              v-if="channel.icon === 'volume' && participantsFor(channel.id).length"
+              class="mb-1 ml-5 flex flex-col gap-0.5 border-l border-border pl-2.5"
+            >
+              <div
+                v-for="participant in participantsFor(channel.id)"
+                :key="participant.userId"
+                class="flex min-w-0 items-center gap-1.5 rounded-md px-1 py-0.5"
+              >
+                <Avatar
+                  :src="participant.avatarUrl ?? undefined"
+                  :fallback="initialsOf(participant)"
+                  class="h-5 w-5 text-[9px]"
+                />
+                <span
+                  class="truncate text-[12px] font-medium"
+                  :style="{ color: userColor(participant.userId || participant.username, participant.color) }"
+                >
+                  {{ participant.displayName || participant.username || 'Participante' }}
+                </span>
+              </div>
+            </div>
+          </div>
         </div>
       </template>
     </div>

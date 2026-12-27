@@ -1,6 +1,7 @@
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { useAuthStore } from '@/features/auth/state/useAuthStore'
+import { newClientId } from '@/shared/utils/client-id'
 import {
   callSocket,
   CallSignalType,
@@ -9,9 +10,16 @@ import {
   type CallJoinPayload,
   type CallSignalPayload,
 } from '@/features/calls/services/call.socket'
+import type {
+  CallChatEntry,
+  CallChatMessage,
+  CallParticipant,
+  CallParticipantsUpdate,
+} from '@/features/calls/types/call.types'
 import {
   createPeerConnection,
   DEFAULT_ICE_SERVERS,
+  fetchGuildCallParticipants,
   fetchIceServers,
   isTrackEnabled,
   requestDisplayMedia,
@@ -19,6 +27,7 @@ import {
   setTrackEnabled,
   stopStream,
 } from '@/features/calls/services/call.api'
+import { SpeakingDetector } from '@/features/calls/services/speaking'
 
 export type CallPhase = 'idle' | 'connecting' | 'active' | 'ended'
 
@@ -28,6 +37,8 @@ interface PeerEntry {
   remoteReady: boolean
 }
 
+type CallSignalData = { sharing?: boolean; reply?: boolean; joined?: boolean } | null | undefined
+
 const JOIN_TIMEOUT_MS = 12_000
 
 export const useCallStore = defineStore('call', () => {
@@ -36,12 +47,19 @@ export const useCallStore = defineStore('call', () => {
   const channelId = ref('')
   const room = ref('')
   const participants = ref<string[]>([])
+  const participantsByChannel = ref<Record<string, CallParticipant[]>>({})
   const remoteStreams = ref<Record<string, MediaStream>>({})
   const localStream = shallowRef<MediaStream | null>(null)
   const screenStream = shallowRef<MediaStream | null>(null)
   const micOn = ref(true)
   const camOn = ref(false)
   const sharing = ref(false)
+  const sharingPeers = ref<string[]>([])
+  const speaking = ref<Record<string, boolean>>({})
+  const callChat = ref<CallChatEntry[]>([])
+  const chatSending = ref(false)
+  const chatError = ref('')
+  const pendingChatByClientId = ref<Record<string, string>>({})
   const error = ref('')
   const mediaError = ref('')
 
@@ -62,6 +80,7 @@ export const useCallStore = defineStore('call', () => {
   // RTCPeerConnection não pode ser reativo (Map reativo quebra o objeto nativo).
   const peers = new Map<string, PeerEntry>()
   const announcedTo = new Set<string>()
+  const detector = new SpeakingDetector()
   let unsubscribers: Array<() => void> = []
   let joinTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -70,6 +89,12 @@ export const useCallStore = defineStore('call', () => {
     if (!from) return
     const payload: CallSignalPayload = { from, to, type, data }
     callSocket.signal(payload)
+  }
+
+  function setPeerSharing(userId: string, active: boolean) {
+    const has = sharingPeers.value.includes(userId)
+    if (active && !has) sharingPeers.value = [...sharingPeers.value, userId]
+    if (!active && has) sharingPeers.value = sharingPeers.value.filter((id) => id !== userId)
   }
 
   function addParticipant(userId: string) {
@@ -94,6 +119,155 @@ export const useCallStore = defineStore('call', () => {
       delete next[userId]
       remoteStreams.value = next
     }
+    setPeerSharing(userId, false)
+    detector.detach(userId)
+    if (userId in speaking.value) {
+      const next = { ...speaking.value }
+      delete next[userId]
+      speaking.value = next
+    }
+  }
+
+  // ---- Roster de participantes (pré-entrada e durante a call) ----
+
+  function participantsForChannel(id: string): CallParticipant[] {
+    return participantsByChannel.value[id] ?? []
+  }
+
+  function participantInfo(userId: string): CallParticipant | undefined {
+    return participantsForChannel(channelId.value).find((item) => item.userId === userId)
+  }
+
+  function applyParticipantsUpdate(update: CallParticipantsUpdate) {
+    participantsByChannel.value = {
+      ...participantsByChannel.value,
+      [update.channelId]: update.participants,
+    }
+    const inCurrentCall =
+      (phase.value === 'active' || phase.value === 'connecting') &&
+      update.guildId === guildId.value &&
+      update.channelId === channelId.value
+    if (!inCurrentCall) return
+    const roster = new Set<string>([selfId.value, ...update.participants.map((p) => p.userId)])
+    for (const existing of [...participants.value, ...peers.keys()]) {
+      if (existing && existing !== selfId.value && !roster.has(existing)) {
+        removeParticipant(existing)
+      }
+    }
+    participants.value = [...roster]
+  }
+
+  async function loadGuildParticipants(targetGuildId: string): Promise<void> {
+    if (!targetGuildId) return
+    bind()
+    const channels = await fetchGuildCallParticipants(targetGuildId)
+    participantsByChannel.value = { ...participantsByChannel.value, ...channels }
+  }
+
+  // ---- Chat exclusivo da chamada ----
+
+  function upsertCallChat(raw: CallChatMessage) {
+    const mapped: CallChatMessage = { ...raw }
+    const pendingTempId =
+      raw.clientMessageId && pendingChatByClientId.value[raw.clientMessageId]
+        ? pendingChatByClientId.value[raw.clientMessageId]
+        : undefined
+    if (pendingTempId) {
+      const index = callChat.value.findIndex((item) => item.id === pendingTempId)
+      const next: CallChatEntry = { ...mapped, clientMessageId: raw.clientMessageId, pending: false }
+      if (index >= 0) callChat.value.splice(index, 1, next)
+      else callChat.value.push(next)
+      delete pendingChatByClientId.value[raw.clientMessageId as string]
+    } else if (!callChat.value.some((item) => item.id === raw.id)) {
+      callChat.value.push(mapped)
+    }
+    chatSending.value = Object.keys(pendingChatByClientId.value).length > 0
+  }
+
+  function sendCallChat(content: string): boolean {
+    const text = content.trim()
+    if (!text || phase.value !== 'active') return false
+    const auth = useAuthStore()
+    const clientMessageId = newClientId()
+    const tempId = `pending-${clientMessageId}`
+    const optimistic: CallChatEntry = {
+      id: tempId,
+      clientMessageId,
+      userId: selfId.value,
+      displayName: auth.displayName || 'Você',
+      username: auth.user?.username ?? '',
+      color: auth.user?.nameColor ?? null,
+      content: text,
+      createdAt: new Date().toISOString(),
+      pending: true,
+    }
+    callChat.value.push(optimistic)
+    pendingChatByClientId.value[clientMessageId] = tempId
+    chatSending.value = true
+    chatError.value = ''
+
+    const markFailed = (message: string) => {
+      chatError.value = message
+      const pending = pendingChatByClientId.value[clientMessageId]
+      if (pending) {
+        const entry = callChat.value.find((item) => item.id === pending)
+        if (entry) {
+          entry.pending = false
+          entry.failed = true
+        }
+        delete pendingChatByClientId.value[clientMessageId]
+      }
+      chatSending.value = Object.keys(pendingChatByClientId.value).length > 0
+    }
+
+    try {
+      callSocket.sendChat({ content: text, clientMessageId }, (ack) => {
+        if (!ack.ok) {
+          markFailed(ack.error ?? 'Falha ao enviar mensagem')
+          return
+        }
+        if (ack.message) {
+          upsertCallChat({
+            ...ack.message,
+            clientMessageId: ack.clientMessageId ?? ack.message.clientMessageId,
+          })
+        }
+      })
+    } catch {
+      markFailed('Conexão indisponível para enviar mensagem.')
+    }
+    return true
+  }
+
+  // ---- Speaking (borda verde) ----
+
+  function isSpeaking(userId: string): boolean {
+    return Boolean(userId && speaking.value[userId])
+  }
+
+  function syncSpeaking() {
+    if (phase.value !== 'active' || !selfId.value) {
+      detector.stop()
+      speaking.value = {}
+      return
+    }
+    detector.start((map) => {
+      speaking.value = map
+    })
+    detector.sync(selfId.value, localStream.value)
+    const peerIds = remoteParticipants.value
+    detector.retain([selfId.value, ...peerIds])
+    for (const id of peerIds) {
+      detector.sync(id, remoteStreams.value[id])
+    }
+  }
+
+  watch([phase, remoteParticipants, remoteStreams, localStream], syncSpeaking)
+
+  function isSharing(userId: string): boolean {
+    if (!userId) return false
+    if (userId === selfId.value) return sharing.value
+    return sharingPeers.value.includes(userId)
   }
 
   function flushPendingIce(entry: PeerEntry) {
@@ -227,33 +401,40 @@ export const useCallStore = defineStore('call', () => {
     }
   }
 
-  function handleAnnounce(from: string) {
+  function handleAnnounce(from: string, data: CallSignalData) {
     addParticipant(from)
     ensurePeer(from)
+    if (typeof data?.sharing === 'boolean') setPeerSharing(from, data.sharing)
     // Responde uma única vez para o recém-chegado descobrir os peers existentes.
     if (!announcedTo.has(from)) {
       announcedTo.add(from)
-      sendSignal(from, CallSignalType.announce, { reply: true })
+      sendSignal(from, CallSignalType.announce, { reply: true, sharing: sharing.value })
     }
     // Regra determinística anti-glare: só o maior userId inicia a oferta.
     if (selfId.value && selfId.value > from) void createOffer(from)
+  }
+
+  function handleShare(from: string, data: CallSignalData) {
+    if (typeof data?.sharing === 'boolean') {
+      setPeerSharing(from, data.sharing)
+    }
   }
 
   function handleSignal(payload: CallSignalPayload) {
     const { from, to, type, data } = payload
     if (!from || from === selfId.value) return
 
-    addParticipant(from)
+    if (type !== CallSignalType.bye) addParticipant(from)
 
     // O backend faz broadcast para a room inteira; filtramos pelo destinatário.
     if (to && to !== '*' && to !== selfId.value) {
-      addParticipant(to)
+      if (type !== CallSignalType.bye) addParticipant(to)
       return
     }
 
     switch (type) {
       case CallSignalType.announce:
-        handleAnnounce(from)
+        handleAnnounce(from, data as CallSignalData)
         break
       case CallSignalType.offer:
         void handleOffer(from, data)
@@ -263,6 +444,9 @@ export const useCallStore = defineStore('call', () => {
         break
       case CallSignalType.ice:
         void handleIce(from, data)
+        break
+      case CallSignalType.share:
+        handleShare(from, data as CallSignalData)
         break
       case CallSignalType.bye:
         removeParticipant(from)
@@ -276,6 +460,8 @@ export const useCallStore = defineStore('call', () => {
     if (unsubscribers.length > 0) return
     unsubscribers = [
       callSocket.onSignal(handleSignal),
+      callSocket.onParticipants(applyParticipantsUpdate),
+      callSocket.onChatMessage(upsertCallChat),
       callSocket.onStatus((status) => {
         if (status === 'connected' && phase.value === 'connecting' && room.value) {
           // Reconexão do socket no meio do join: o ack pode ter se perdido.
@@ -286,12 +472,6 @@ export const useCallStore = defineStore('call', () => {
         }
       }),
     ]
-  }
-
-  function unbind() {
-    unsubscribers.forEach((off) => off())
-    unsubscribers = []
-    announcedTo.clear()
   }
 
   function clearJoinTimer() {
@@ -318,6 +498,21 @@ export const useCallStore = defineStore('call', () => {
     localStream.value = null
     screenStream.value = null
     sharing.value = false
+  }
+
+  function resetTransientCallState() {
+    closeAllPeers()
+    announcedTo.clear()
+    releaseMedia()
+    detector.stop()
+    sharingPeers.value = []
+    speaking.value = {}
+    callChat.value = []
+    chatSending.value = false
+    chatError.value = ''
+    pendingChatByClientId.value = {}
+    error.value = ''
+    mediaError.value = ''
   }
 
   async function prepareMedia(): Promise<boolean> {
@@ -350,6 +545,9 @@ export const useCallStore = defineStore('call', () => {
     phase.value = 'ended'
     closeAllPeers()
     releaseMedia()
+    detector.stop()
+    speaking.value = {}
+    sharingPeers.value = []
   }
 
   async function start(targetGuildId: string, targetChannelId: string) {
@@ -368,8 +566,16 @@ export const useCallStore = defineStore('call', () => {
     channelId.value = targetChannelId
     room.value = roomForCall(targetGuildId, targetChannelId)
     participants.value = [selfId.value]
+    callChat.value = []
+    pendingChatByClientId.value = {}
+    chatSending.value = false
+    chatError.value = ''
+    sharingPeers.value = []
+    speaking.value = {}
+    announcedTo.clear()
     error.value = ''
     phase.value = 'connecting'
+    detector.warmUp()
 
     const [ice, mediaReady] = await Promise.all([fetchIceServers(), prepareMedia()])
     iceServers.value = ice
@@ -398,9 +604,18 @@ export const useCallStore = defineStore('call', () => {
         return
       }
       room.value = ack.room ?? room.value
+      const roster = ack.participants ?? []
+      if (roster.length) {
+        participantsByChannel.value = {
+          ...participantsByChannel.value,
+          [targetChannelId]: roster,
+        }
+        participants.value = [...new Set([selfId.value, ...roster.map((p) => p.userId)])]
+      }
+      callChat.value = (ack.chat ?? []).map((message) => ({ ...message }))
       phase.value = 'active'
-      // Anuncia presença para os peers que já estão na room.
-      sendSignal('*', CallSignalType.announce, { joined: true })
+      // Anuncia presença (e estado de share) para os peers que já estão na room.
+      sendSignal('*', CallSignalType.announce, { joined: true, sharing: sharing.value })
     })
   }
 
@@ -411,17 +626,16 @@ export const useCallStore = defineStore('call', () => {
       sendSignal('*', CallSignalType.bye, {})
       callSocket.leave({ room: room.value })
     }
-    closeAllPeers()
-    announcedTo.clear()
-    releaseMedia()
+    resetTransientCallState()
     phase.value = 'ended'
   }
 
   function reset() {
     clearJoinTimer()
-    unbind()
     closeAllPeers()
+    announcedTo.clear()
     releaseMedia()
+    detector.stop()
     phase.value = 'idle'
     guildId.value = ''
     channelId.value = ''
@@ -429,6 +643,12 @@ export const useCallStore = defineStore('call', () => {
     participants.value = []
     micOn.value = true
     camOn.value = false
+    sharingPeers.value = []
+    speaking.value = {}
+    callChat.value = []
+    chatSending.value = false
+    chatError.value = ''
+    pendingChatByClientId.value = {}
     error.value = ''
     mediaError.value = ''
   }
@@ -497,6 +717,7 @@ export const useCallStore = defineStore('call', () => {
       void stopScreenShare()
     })
     await replaceOutgoingVideo(track)
+    sendSignal('*', CallSignalType.share, { sharing: true })
   }
 
   async function stopScreenShare() {
@@ -504,6 +725,7 @@ export const useCallStore = defineStore('call', () => {
     stopStream(screenStream.value)
     screenStream.value = null
     sharing.value = false
+    sendSignal('*', CallSignalType.share, { sharing: false })
     const cameraTrack = localStream.value?.getVideoTracks()[0] ?? null
     await replaceOutgoingVideo(cameraTrack)
   }
@@ -514,12 +736,18 @@ export const useCallStore = defineStore('call', () => {
     channelId,
     room,
     participants,
+    participantsByChannel,
     remoteStreams,
     localStream,
     screenStream,
     micOn,
     camOn,
     sharing,
+    sharingPeers,
+    speaking,
+    callChat,
+    chatSending,
+    chatError,
     error,
     mediaError,
     selfId,
@@ -527,6 +755,12 @@ export const useCallStore = defineStore('call', () => {
     isBusy,
     remoteParticipants,
     hasLocalVideo,
+    participantsForChannel,
+    participantInfo,
+    loadGuildParticipants,
+    sendCallChat,
+    isSpeaking,
+    isSharing,
     start,
     end,
     reset,
