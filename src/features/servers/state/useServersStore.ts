@@ -102,9 +102,14 @@ export const useServersStore = defineStore('servers', () => {
       handleUnauthorized(res.status)
       return null
     }
-    rawGuilds.value = [...rawGuilds.value, res.body]
-    selectGuild(res.body.id)
-    return res.body
+    const raw = res.body as unknown as { guild?: BackendGuild } & BackendGuild
+    const created: BackendGuild = {
+      ...(raw.guild ?? raw),
+      channels: (raw.guild ?? raw).channels ?? [],
+    }
+    rawGuilds.value = [...rawGuilds.value, created]
+    selectGuild(created.id)
+    return created
   }
 
   async function createChannel(

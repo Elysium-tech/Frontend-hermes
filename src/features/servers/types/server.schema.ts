@@ -67,8 +67,8 @@ export const CreateChannelSchema = z.object({
 
 export type CreateChannelInput = z.infer<typeof CreateChannelSchema>
 
-export function guildShort(name: string): string {
-  const words = name
+export function guildShort(name: string = ''): string {
+  const words = (name ?? '')
     .trim()
     .split(/\s+/)
     .filter((word) => word.length > 2)
@@ -91,13 +91,14 @@ export function backendGuildToGuild(dto: BackendGuild, active: boolean): Guild {
 }
 
 export function backendGuildToServer(dto: BackendGuild): Server {
+  const channels = dto.channels ?? []
   return {
     id: dto.id,
-    name: dto.name,
+    name: dto.name ?? '',
     groups: [
       {
         id: 'channels',
-        label: dto.channels.length ? 'CANAIS' : '',
+        label: channels.length ? 'CANAIS' : '',
         channels: dto.channels.map((c) => ({
           id: c.id,
           name: c.name,
