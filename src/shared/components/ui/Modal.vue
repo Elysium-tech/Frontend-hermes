@@ -71,13 +71,14 @@ onBeforeUnmount(() => {
   <Teleport to="body">
     <dialog
       ref="dialog"
+      :data-side="side"
       :class="dialogClass"
       :aria-labelledby="titleId"
       :aria-describedby="description ? descriptionId : undefined"
       @cancel="onCancel"
       @click="onBackdrop"
     >
-      <div v-if="open" class="flex h-full max-h-[inherit] flex-col">
+      <div class="flex h-full max-h-[inherit] flex-col">
         <header class="border-border flex items-start gap-3 border-b px-5 py-4">
           <div class="min-w-0 flex-1">
             <h2 :id="titleId" class="text-base leading-tight font-bold">{{ title }}</h2>
@@ -110,3 +111,111 @@ onBeforeUnmount(() => {
     </dialog>
   </Teleport>
 </template>
+
+<style scoped>
+dialog {
+  opacity: 0;
+  transform: scale(0.96);
+  transition:
+    opacity 150ms cubic-bezier(0.23, 1, 0.32, 1),
+    transform 150ms cubic-bezier(0.23, 1, 0.32, 1),
+    overlay 150ms allow-discrete,
+    display 150ms allow-discrete;
+}
+
+dialog[data-side='left'] {
+  transform: translateX(-100%);
+  transition:
+    opacity 200ms cubic-bezier(0.32, 0.72, 0, 1),
+    transform 200ms cubic-bezier(0.32, 0.72, 0, 1),
+    overlay 200ms allow-discrete,
+    display 200ms allow-discrete;
+}
+
+dialog[data-side='right'] {
+  transform: translateX(100%);
+  transition:
+    opacity 200ms cubic-bezier(0.32, 0.72, 0, 1),
+    transform 200ms cubic-bezier(0.32, 0.72, 0, 1),
+    overlay 200ms allow-discrete,
+    display 200ms allow-discrete;
+}
+
+dialog[open] {
+  opacity: 1;
+  transform: scale(1) translateX(0);
+  transition:
+    opacity 200ms cubic-bezier(0.23, 1, 0.32, 1),
+    transform 200ms cubic-bezier(0.23, 1, 0.32, 1),
+    overlay 200ms allow-discrete,
+    display 200ms allow-discrete;
+}
+
+dialog[open][data-side='left'],
+dialog[open][data-side='right'] {
+  transition:
+    opacity 250ms cubic-bezier(0.32, 0.72, 0, 1),
+    transform 250ms cubic-bezier(0.32, 0.72, 0, 1),
+    overlay 250ms allow-discrete,
+    display 250ms allow-discrete;
+}
+
+@starting-style {
+  dialog[open] {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  dialog[open][data-side='left'] {
+    opacity: 0;
+    transform: translateX(-100%);
+  }
+  dialog[open][data-side='right'] {
+    opacity: 0;
+    transform: translateX(100%);
+  }
+}
+
+dialog::backdrop {
+  opacity: 0;
+  transition:
+    opacity 150ms cubic-bezier(0.23, 1, 0.32, 1),
+    overlay 150ms allow-discrete,
+    display 150ms allow-discrete;
+}
+
+dialog[open]::backdrop {
+  opacity: 1;
+  transition:
+    opacity 200ms cubic-bezier(0.23, 1, 0.32, 1),
+    overlay 200ms allow-discrete,
+    display 200ms allow-discrete;
+}
+
+@starting-style {
+  dialog[open]::backdrop {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog,
+  dialog[open],
+  dialog[data-side='left'],
+  dialog[data-side='right'],
+  dialog[open][data-side='left'],
+  dialog[open][data-side='right'] {
+    transform: none;
+    transition:
+      opacity 150ms ease,
+      overlay 150ms allow-discrete,
+      display 150ms allow-discrete;
+  }
+  @starting-style {
+    dialog[open],
+    dialog[open][data-side='left'],
+    dialog[open][data-side='right'] {
+      transform: none;
+    }
+  }
+}
+</style>
