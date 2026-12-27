@@ -105,6 +105,47 @@ export function onChatPresence(cb: PresenceListener): () => void {
   return () => presenceListeners.delete(cb)
 }
 
+export interface GuildUpdatedPayload {
+  id: string
+  name: string
+  description?: string | null
+}
+export interface GuildDeletedPayload {
+  id: string
+}
+export interface ChannelUpdatedPayload {
+  id: string
+  guildId: string
+  name: string
+  topic?: string | null
+}
+export interface ChannelDeletedPayload {
+  id: string
+  guildId: string
+}
+
+const guildUpdatedListeners = new Set<(p: GuildUpdatedPayload) => void>()
+const guildDeletedListeners = new Set<(p: GuildDeletedPayload) => void>()
+const channelUpdatedListeners = new Set<(p: ChannelUpdatedPayload) => void>()
+const channelDeletedListeners = new Set<(p: ChannelDeletedPayload) => void>()
+
+export function onGuildUpdated(cb: (p: GuildUpdatedPayload) => void): () => void {
+  guildUpdatedListeners.add(cb)
+  return () => guildUpdatedListeners.delete(cb)
+}
+export function onGuildDeleted(cb: (p: GuildDeletedPayload) => void): () => void {
+  guildDeletedListeners.add(cb)
+  return () => guildDeletedListeners.delete(cb)
+}
+export function onChannelUpdated(cb: (p: ChannelUpdatedPayload) => void): () => void {
+  channelUpdatedListeners.add(cb)
+  return () => channelUpdatedListeners.delete(cb)
+}
+export function onChannelDeleted(cb: (p: ChannelDeletedPayload) => void): () => void {
+  channelDeletedListeners.add(cb)
+  return () => channelDeletedListeners.delete(cb)
+}
+
 function bindSocket(s: Socket) {
   s.on('connect', () => setStatus('connected'))
   s.on('disconnect', () => setStatus('disconnected'))
@@ -117,6 +158,18 @@ function bindSocket(s: Socket) {
   })
   s.on(ChatEvents.presence, (update: PresenceUpdate) => {
     presenceListeners.forEach((cb) => cb(update))
+  })
+  s.on('guild:updated', (p: GuildUpdatedPayload) => {
+    guildUpdatedListeners.forEach((cb) => cb(p))
+  })
+  s.on('guild:deleted', (p: GuildDeletedPayload) => {
+    guildDeletedListeners.forEach((cb) => cb(p))
+  })
+  s.on('channel:updated', (p: ChannelUpdatedPayload) => {
+    channelUpdatedListeners.forEach((cb) => cb(p))
+  })
+  s.on('channel:deleted', (p: ChannelDeletedPayload) => {
+    channelDeletedListeners.forEach((cb) => cb(p))
   })
 }
 

@@ -263,6 +263,7 @@ export const useChatStore = defineStore('chat', () => {
       author: name,
       authorId: auth.user?.id,
       authorColor: auth.user?.nameColor ?? null,
+      avatar: auth.user?.avatarUrl ?? undefined,
       fallback,
       content: [text],
       timestamp: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),

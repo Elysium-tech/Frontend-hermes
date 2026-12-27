@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { Check, ChevronDown, Copy, Hash, Plus, Share2, UserPlus, Volume2 } from '@lucide/vue'
+import { Check, ChevronDown, Copy, Hash, Pencil, Plus, Share2, Trash2, UserPlus, Volume2 } from '@lucide/vue'
 import { onClickOutside } from '@vueuse/core'
 import type { Server } from '@/features/servers/types/server.schema'
 import type { CallParticipant } from '@/features/calls/types/call.types'
@@ -27,6 +27,9 @@ const emit = defineEmits<{
   (e: 'select', id: string): void
   (e: 'join-voice', id: string): void
   (e: 'create-channel'): void
+  (e: 'edit-server'): void
+  (e: 'delete-server'): void
+  (e: 'channel-contextmenu', id: string, event: MouseEvent): void
 }>()
 
 const menu = ref<HTMLElement | null>(null)
@@ -122,14 +125,23 @@ async function copy() {
           {{ server?.name ?? (loading ? 'Carregando...' : 'Servidor') }}
         </span>
         <ChevronDown
-          class="text-muted-foreground h-4 w-4 shrink-0 transition-transform"
+          class="text-muted-foreground h-4 w-4 shrink-0 transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]"
           :class="menuOpen && 'rotate-180'"
         />
       </button>
 
-      <div
-        v-if="menuOpen"
-        role="menu"
+      <Transition
+        enter-active-class="transition-[opacity,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]"
+        enter-from-class="opacity-0 scale-95 motion-reduce:scale-100"
+        enter-to-class="opacity-100 scale-100"
+        leave-active-class="transition-[opacity,transform] duration-100 ease-[cubic-bezier(0.23,1,0.32,1)]"
+        leave-from-class="opacity-100 scale-100"
+        leave-to-class="opacity-0 scale-95 motion-reduce:scale-100"
+      >
+        <div
+          v-if="menuOpen"
+          role="menu"
+          style="transform-origin: top center"
         class="bg-popover text-popover-foreground border-border absolute inset-x-2 top-14 z-40 rounded-xl border p-1 shadow-xl"
       >
         <button
@@ -152,13 +164,34 @@ async function copy() {
           <UserPlus class="h-4 w-4" />
           Convidar pessoas
         </button>
+        <button
+          v-if="canManage"
+          type="button"
+          role="menuitem"
+          class="hover:bg-accent hover:text-accent-foreground focus-brand flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm"
+          @click="() => { menuOpen = false; emit('edit-server') }"
+        >
+          <Pencil class="h-4 w-4" />
+          Editar servidor
+        </button>
+        <button
+          v-if="canManage"
+          type="button"
+          role="menuitem"
+          class="text-destructive hover:bg-destructive/10 focus-brand flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm"
+          @click="() => { menuOpen = false; emit('delete-server') }"
+        >
+          <Trash2 class="h-4 w-4" />
+          Apagar servidor
+        </button>
         <p
           v-if="!canManage && !canShare"
           class="text-muted-foreground px-2.5 py-2 text-xs"
         >
           Só o dono do servidor pode criar canais e convites.
         </p>
-      </div>
+        </div>
+      </Transition>
     </div>
 
     <div class="flex-1 overflow-y-auto px-2 py-3 scrollbar-thin">
@@ -201,6 +234,7 @@ async function copy() {
                 )
               "
               @click="channel.icon === 'volume' ? emit('join-voice', channel.id) : emit('select', channel.id)"
+              @contextmenu.prevent="emit('channel-contextmenu', channel.id, $event)"
             >
               <component :is="iconFor(channel.icon)" class="h-4 w-4 shrink-0 opacity-70" />
               <span class="truncate">{{ channel.name }}</span>

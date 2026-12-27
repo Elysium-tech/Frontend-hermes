@@ -54,6 +54,7 @@ const total = computed(() =>
             :class="member.presence === 'offline' && 'opacity-55'"
           >
             <Avatar
+              :src="member.avatarUrl ?? undefined"
               :fallback="member.fallback"
               class="h-8 w-8 text-[11px]"
               :status="member.presence"

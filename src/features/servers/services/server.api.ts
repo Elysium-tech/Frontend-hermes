@@ -29,4 +29,32 @@ export const serverApi = {
     })
     return data
   },
+
+  async updateGuild(
+    guildId: string,
+    input: { name: string; description?: string },
+  ): Promise<ApiResponse<BackendGuild>> {
+    const { data } = await api.patch<ApiResponse<BackendGuild>>(`/guilds/${guildId}`, input)
+    return data
+  },
+
+  async deleteGuild(guildId: string): Promise<ApiResponse<{ id: string }>> {
+    const { data } = await api.delete<ApiResponse<{ id: string }>>(`/guilds/${guildId}`)
+    return data
+  },
+
+  async updateChannel(
+    channelId: string,
+    input: { name: string; topic?: string },
+  ): Promise<ApiResponse<BackendChannel>> {
+    const { data } = await api.patch<ApiResponse<BackendChannel>>(`/channels/${channelId}`, input)
+    return data
+  },
+
+  async deleteChannel(channelId: string): Promise<ApiResponse<{ id: string; guildId: string }>> {
+    const { data } = await api.delete<ApiResponse<{ id: string; guildId: string }>>(
+      `/channels/${channelId}`,
+    )
+    return data
+  },
 }
