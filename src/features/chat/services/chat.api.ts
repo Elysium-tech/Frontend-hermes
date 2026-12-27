@@ -9,6 +9,7 @@ export interface BackendMessage {
   authorId?: string
   authorDisplayName?: string
   authorUsername?: string
+  authorAvatarUrl?: string | null
   authorColor?: string | null
   author?: string
   displayName?: string
@@ -79,6 +80,7 @@ export function mapBackendMessage(raw: BackendMessage): Message {
     author,
     authorId: raw.authorId,
     authorColor: raw.authorColor ?? null,
+    avatar: raw.authorAvatarUrl ?? undefined,
     fallback: raw.fallback ?? author.slice(0, 2).toUpperCase(),
     content: pickContent(raw),
     timestamp: pickTimestamp(raw),
