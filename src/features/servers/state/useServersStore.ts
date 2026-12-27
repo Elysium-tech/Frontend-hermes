@@ -12,6 +12,12 @@ import {
   type Server,
 } from '@/features/servers/types/server.schema'
 import { useAuthStore } from '@/features/auth/state/useAuthStore'
+import {
+  onChannelDeleted,
+  onChannelUpdated,
+  onGuildDeleted,
+  onGuildUpdated,
+} from '@/features/chat/services/chat.socket'
 
 export const useServersStore = defineStore('servers', () => {
   const rawGuilds = ref<BackendGuild[]>([])
@@ -130,6 +136,119 @@ export const useServersStore = defineStore('servers', () => {
     return res.body
   }
 
+  async function updateGuild(
+    guildId: string,
+    input: { name: string; description?: string },
+  ): Promise<boolean> {
+    error.value = ''
+    const res = await serverApi.updateGuild(guildId, input)
+    if (!res.success) {
+      error.value = res.message
+      handleUnauthorized(res.status)
+      return false
+    }
+    rawGuilds.value = rawGuilds.value.map((g) =>
+      g.id === guildId ? { ...g, name: res.body.name, description: res.body.description } : g,
+    )
+    return true
+  }
+
+  async function deleteGuild(guildId: string): Promise<boolean> {
+    error.value = ''
+    const res = await serverApi.deleteGuild(guildId)
+    if (!res.success) {
+      error.value = res.message
+      handleUnauthorized(res.status)
+      return false
+    }
+    rawGuilds.value = rawGuilds.value.filter((g) => g.id !== guildId)
+    if (activeGuildId.value === guildId) {
+      const next = rawGuilds.value[0]
+      activeGuildId.value = next?.id ?? ''
+      activeChannelId.value = next?.channels[0]?.id ?? ''
+    }
+    return true
+  }
+
+  async function updateChannel(
+    channelId: string,
+    input: { name: string; topic?: string },
+  ): Promise<boolean> {
+    error.value = ''
+    const res = await serverApi.updateChannel(channelId, input)
+    if (!res.success) {
+      error.value = res.message
+      handleUnauthorized(res.status)
+      return false
+    }
+    rawGuilds.value = rawGuilds.value.map((g) => ({
+      ...g,
+      channels: g.channels.map((c) =>
+        c.id === channelId ? { ...c, name: res.body.name, topic: res.body.topic } : c,
+      ),
+    }))
+    return true
+  }
+
+  async function deleteChannel(channelId: string): Promise<boolean> {
+    error.value = ''
+    const res = await serverApi.deleteChannel(channelId)
+    if (!res.success) {
+      error.value = res.message
+      handleUnauthorized(res.status)
+      return false
+    }
+    rawGuilds.value = rawGuilds.value.map((g) => ({
+      ...g,
+      channels: g.channels.filter((c) => c.id !== channelId),
+    }))
+    if (activeChannelId.value === channelId) {
+      activeChannelId.value = firstChannelOf(activeGuildId.value)
+    }
+    return true
+  }
+
+  let realtimeBound = false
+  function bindRealtime() {
+    if (realtimeBound) return
+    realtimeBound = true
+    onGuildUpdated((p) => {
+      rawGuilds.value = rawGuilds.value.map((g) =>
+        g.id === p.id ? { ...g, name: p.name, description: p.description ?? g.description } : g,
+      )
+    })
+    onGuildDeleted((p) => {
+      rawGuilds.value = rawGuilds.value.filter((g) => g.id !== p.id)
+      if (activeGuildId.value === p.id) {
+        const next = rawGuilds.value[0]
+        activeGuildId.value = next?.id ?? ''
+        activeChannelId.value = next?.channels[0]?.id ?? ''
+      }
+    })
+    onChannelUpdated((p) => {
+      rawGuilds.value = rawGuilds.value.map((g) =>
+        g.id === p.guildId
+          ? {
+              ...g,
+              channels: g.channels.map((c) =>
+                c.id === p.id ? { ...c, name: p.name, topic: p.topic ?? c.topic } : c,
+              ),
+            }
+          : g,
+      )
+    })
+    onChannelDeleted((p) => {
+      rawGuilds.value = rawGuilds.value.map((g) =>
+        g.id === p.guildId
+          ? { ...g, channels: g.channels.filter((c) => c.id !== p.id) }
+          : g,
+      )
+      if (activeChannelId.value === p.id) {
+        activeChannelId.value = firstChannelOf(activeGuildId.value)
+      }
+    })
+  }
+
   return {
     rawGuilds,
     guilds,
@@ -146,6 +265,11 @@ export const useServersStore = defineStore('servers', () => {
     selectChannel,
     createGuild,
     createChannel,
+    updateGuild,
+    deleteGuild,
+    updateChannel,
+    deleteChannel,
+    bindRealtime,
     resolveIds,
     firstChannelOf,
   }

@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMediaQuery } from '@vueuse/core'
-import { Hash, MessageSquare, Plus } from '@lucide/vue'
+import { Hash, MessageSquare, Pencil, Plus, Trash2 } from '@lucide/vue'
 import GuildRail from '@/features/servers/components/GuildRail.vue'
 import ChannelSidebar from '@/features/servers/components/ChannelSidebar.vue'
 import CreateGuildForm from '@/features/servers/components/CreateGuildForm.vue'
@@ -19,6 +19,8 @@ import CallOverlay from '@/features/calls/components/CallOverlay.vue'
 import VoiceLobby from '@/features/calls/components/VoiceLobby.vue'
 import { useCallStore } from '@/features/calls/state/useCallStore'
 import Modal from '@/shared/components/ui/Modal.vue'
+import ContextMenu, { type ContextMenuItem } from '@/shared/components/ui/ContextMenu.vue'
+import Input from '@/shared/components/ui/Input.vue'
 import Card from '@/shared/components/ui/Card.vue'
 import Button from '@/shared/components/ui/Button.vue'
 import EmptyState from '@/shared/components/ui/EmptyState.vue'
@@ -117,6 +119,7 @@ function resolveOrRedirect(): { guildId: string; channelId: string } | null {
 }
 
 async function init() {
+  servers.bindRealtime()
   initializing.value = true
   await servers.refresh()
   if (!hasGuilds.value) {
@@ -161,6 +164,24 @@ watch([routeServerId, routeChannelId], async () => {
   if (resolved.guildId === servers.activeGuildId && resolved.channelId === chat.activeChannelId) return
   await activate(resolved.guildId, resolved.channelId)
 })
+
+watch(
+  () => [servers.activeGuildId, servers.activeChannelId],
+  ([guildId, channelId]) => {
+    if (initializing.value) return
+    if (!guildId) {
+      if (routeServerId.value) void router.replace('/servers')
+      return
+    }
+    const target = channelId ? `/servers/${guildId}/${channelId}` : `/servers/${guildId}`
+    const current = routeChannelId.value
+      ? `/servers/${routeServerId.value}/${routeChannelId.value}`
+      : `/servers/${routeServerId.value}`
+    if (target !== current) {
+      void router.replace(target)
+    }
+  },
+)
 
 function onSelectChannel(id: string) {
   drawer.value = null
@@ -259,6 +280,143 @@ function startCall() {
   if (!channelId) return
   openCallLobby(channelId)
 }
+
+const contextMenu = ref<{ open: boolean; x: number; y: number; items: ContextMenuItem[] }>({
+  open: false,
+  x: 0,
+  y: 0,
+  items: [],
+})
+
+const editingGuild = ref<{ id: string; name: string; description: string } | null>(null)
+const deletingGuild = ref<{ id: string; name: string } | null>(null)
+const editingChannel = ref<{ id: string; name: string; topic: string } | null>(null)
+const deletingChannel = ref<{ id: string; name: string } | null>(null)
+const mutating = ref(false)
+const mutationError = ref('')
+
+function openEditGuild(guildId: string) {
+  const g = servers.rawGuilds.find((item) => item.id === guildId)
+  if (!g) return
+  mutationError.value = ''
+  editingGuild.value = { id: g.id, name: g.name, description: g.description ?? '' }
+}
+
+async function saveEditGuild() {
+  if (!editingGuild.value || mutating.value) return
+  mutating.value = true
+  mutationError.value = ''
+  const ok = await servers.updateGuild(editingGuild.value.id, {
+    name: editingGuild.value.name.trim(),
+    description: editingGuild.value.description.trim() || undefined,
+  })
+  mutating.value = false
+  if (!ok) {
+    mutationError.value = servers.error || 'Erro ao atualizar servidor'
+    return
+  }
+  editingGuild.value = null
+}
+
+function openDeleteGuild(guildId: string) {
+  const g = servers.rawGuilds.find((item) => item.id === guildId)
+  if (!g) return
+  mutationError.value = ''
+  deletingGuild.value = { id: g.id, name: g.name }
+}
+
+async function confirmDeleteGuild() {
+  if (!deletingGuild.value || mutating.value) return
+  mutating.value = true
+  mutationError.value = ''
+  const ok = await servers.deleteGuild(deletingGuild.value.id)
+  mutating.value = false
+  if (!ok) {
+    mutationError.value = servers.error || 'Erro ao apagar servidor'
+    return
+  }
+  deletingGuild.value = null
+  if (servers.activeGuildId && servers.activeChannelId) {
+    void router.replace(`/servers/${servers.activeGuildId}/${servers.activeChannelId}`)
+  } else {
+    void router.replace('/servers')
+  }
+}
+
+function openEditChannel(channelId: string) {
+  const g = servers.rawGuilds.find((item) => item.id === servers.activeGuildId)
+  const c = g?.channels.find((item) => item.id === channelId)
+  if (!c) return
+  mutationError.value = ''
+  editingChannel.value = { id: c.id, name: c.name, topic: c.topic ?? '' }
+}
+
+async function saveEditChannel() {
+  if (!editingChannel.value || mutating.value) return
+  mutating.value = true
+  mutationError.value = ''
+  const ok = await servers.updateChannel(editingChannel.value.id, {
+    name: editingChannel.value.name.trim(),
+    topic: editingChannel.value.topic.trim() || undefined,
+  })
+  mutating.value = false
+  if (!ok) {
+    mutationError.value = servers.error || 'Erro ao atualizar canal'
+    return
+  }
+  editingChannel.value = null
+}
+
+function openDeleteChannel(channelId: string) {
+  const g = servers.rawGuilds.find((item) => item.id === servers.activeGuildId)
+  const c = g?.channels.find((item) => item.id === channelId)
+  if (!c) return
+  mutationError.value = ''
+  deletingChannel.value = { id: c.id, name: c.name }
+}
+
+async function confirmDeleteChannel() {
+  if (!deletingChannel.value || mutating.value) return
+  mutating.value = true
+  mutationError.value = ''
+  const ok = await servers.deleteChannel(deletingChannel.value.id)
+  mutating.value = false
+  if (!ok) {
+    mutationError.value = servers.error || 'Erro ao apagar canal'
+    return
+  }
+  deletingChannel.value = null
+  if (servers.activeGuildId && servers.activeChannelId) {
+    void router.replace(`/servers/${servers.activeGuildId}/${servers.activeChannelId}`)
+  }
+}
+
+function onGuildContextMenu(guildId: string, event: MouseEvent) {
+  const g = servers.rawGuilds.find((item) => item.id === guildId)
+  if (!g || g.ownerId !== auth.user?.id) return
+  contextMenu.value = {
+    open: true,
+    x: event.clientX,
+    y: event.clientY,
+    items: [
+      { label: 'Editar servidor', icon: Pencil, onSelect: () => openEditGuild(guildId) },
+      { label: 'Apagar servidor', icon: Trash2, danger: true, onSelect: () => openDeleteGuild(guildId) },
+    ],
+  }
+}
+
+function onChannelContextMenu(channelId: string, event: MouseEvent) {
+  if (!canManage.value) return
+  contextMenu.value = {
+    open: true,
+    x: event.clientX,
+    y: event.clientY,
+    items: [
+      { label: 'Editar canal', icon: Pencil, onSelect: () => openEditChannel(channelId) },
+      { label: 'Apagar canal', icon: Trash2, danger: true, onSelect: () => openDeleteChannel(channelId) },
+    ],
+  }
+}
 </script>
 
 <template>
@@ -268,6 +426,7 @@ function startCall() {
       :active-guild-id="servers.activeGuildId"
       @select="onSelectGuild"
       @create="showCreateGuild = true"
+      @contextmenu="onGuildContextMenu"
     />
 
     <ChannelSidebar
@@ -281,6 +440,9 @@ function startCall() {
       @select="onSelectChannel"
       @join-voice="onJoinVoice"
       @create-channel="openCreateChannel"
+      @edit-server="openEditGuild(servers.activeGuildId)"
+      @delete-server="openDeleteGuild(servers.activeGuildId)"
+      @channel-contextmenu="onChannelContextMenu"
     />
 
     <main
@@ -483,5 +645,116 @@ function startCall() {
         @expand="callFullscreen = true"
       />
     </template>
+    <ContextMenu
+      :open="contextMenu.open"
+      :x="contextMenu.x"
+      :y="contextMenu.y"
+      :items="contextMenu.items"
+      @close="contextMenu.open = false"
+    />
+
+    <Modal :open="Boolean(editingGuild)" title="Editar servidor" @close="editingGuild = null">
+      <form v-if="editingGuild" class="space-y-4" @submit.prevent="saveEditGuild">
+        <p class="text-muted-foreground text-xs">
+          Altere o nome e a descrição exibidos para todos os membros deste servidor.
+        </p>
+        <div class="space-y-1.5">
+          <label for="edit-guild-name" class="text-foreground block text-xs font-semibold">
+            Nome do servidor
+          </label>
+          <Input
+            id="edit-guild-name"
+            v-model="editingGuild.name"
+            placeholder="Ex: Comunidade Hermes"
+            required
+            minlength="2"
+            :maxlength="50"
+          />
+        </div>
+        <div class="space-y-1.5">
+          <label for="edit-guild-desc" class="text-foreground block text-xs font-semibold">
+            Descrição (opcional)
+          </label>
+          <Input
+            id="edit-guild-desc"
+            v-model="editingGuild.description"
+            placeholder="Sobre o que é este servidor?"
+            :maxlength="500"
+          />
+        </div>
+        <p v-if="mutationError" class="text-destructive text-sm">{{ mutationError }}</p>
+        <div class="flex justify-end gap-2">
+          <Button type="button" variant="ghost" @click="editingGuild = null">Cancelar</Button>
+          <Button type="submit" :disabled="mutating">{{ mutating ? 'Salvando...' : 'Salvar' }}</Button>
+        </div>
+      </form>
+    </Modal>
+
+    <Modal :open="Boolean(deletingGuild)" title="Apagar servidor" @close="deletingGuild = null">
+      <div v-if="deletingGuild" class="space-y-4">
+        <p class="text-muted-foreground text-sm">
+          Tem certeza que deseja apagar o servidor <strong class="text-foreground">{{ deletingGuild.name }}</strong>? Esta ação não pode ser desfeita.
+        </p>
+        <p v-if="mutationError" class="text-destructive text-sm">{{ mutationError }}</p>
+        <div class="flex justify-end gap-2">
+          <Button type="button" variant="ghost" @click="deletingGuild = null">Cancelar</Button>
+          <Button type="button" variant="danger" :disabled="mutating" @click="confirmDeleteGuild">
+            {{ mutating ? 'Apagando...' : 'Apagar servidor' }}
+          </Button>
+        </div>
+      </div>
+    </Modal>
+
+    <Modal :open="Boolean(editingChannel)" title="Editar canal" @close="editingChannel = null">
+      <form v-if="editingChannel" class="space-y-4" @submit.prevent="saveEditChannel">
+        <p class="text-muted-foreground text-xs">
+          Atualize o nome e o tópico exibido no cabeçalho deste canal.
+        </p>
+        <div class="space-y-1.5">
+          <label for="edit-channel-name" class="text-foreground block text-xs font-semibold">
+            Nome do canal
+          </label>
+          <Input
+            id="edit-channel-name"
+            v-model="editingChannel.name"
+            placeholder="Ex: geral"
+            required
+            minlength="2"
+            :maxlength="50"
+          />
+        </div>
+        <div class="space-y-1.5">
+          <label for="edit-channel-topic" class="text-foreground block text-xs font-semibold">
+            Tópico (opcional)
+          </label>
+          <Input
+            id="edit-channel-topic"
+            v-model="editingChannel.topic"
+            placeholder="Assunto ou regras do canal"
+            :maxlength="500"
+          />
+        </div>
+        <p v-if="mutationError" class="text-destructive text-sm">{{ mutationError }}</p>
+        <div class="flex justify-end gap-2">
+          <Button type="button" variant="ghost" @click="editingChannel = null">Cancelar</Button>
+          <Button type="submit" :disabled="mutating">{{ mutating ? 'Salvando...' : 'Salvar' }}</Button>
+        </div>
+      </form>
+    </Modal>
+
+    <Modal :open="Boolean(deletingChannel)" title="Apagar canal" @close="deletingChannel = null">
+      <div v-if="deletingChannel" class="space-y-4">
+        <p class="text-muted-foreground text-sm">
+          Tem certeza que deseja apagar o canal <strong class="text-foreground">#{{ deletingChannel.name }}</strong>? Esta ação não pode ser desfeita.
+        </p>
+        <p v-if="mutationError" class="text-destructive text-sm">{{ mutationError }}</p>
+        <div class="flex justify-end gap-2">
+          <Button type="button" variant="ghost" @click="deletingChannel = null">Cancelar</Button>
+          <Button type="button" variant="danger" :disabled="mutating" @click="confirmDeleteChannel">
+            {{ mutating ? 'Apagando...' : 'Apagar canal' }}
+          </Button>
+        </div>
+      </div>
+    </Modal>
   </div>
 </template>
