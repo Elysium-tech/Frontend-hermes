@@ -2,8 +2,10 @@
 import { computed, ref } from 'vue'
 import { Check, Copy, Loader2, Reply } from '@lucide/vue'
 import type { Message } from '@/features/chat/types/message.schema'
+import AudioMessagePlayer from '@/features/chat/components/AudioMessagePlayer.vue'
 import Avatar from '@/shared/components/ui/Avatar.vue'
 import Badge from '@/shared/components/ui/Badge.vue'
+import { vTooltip } from '@/shared/components/ui/tooltip'
 import { userColor } from '@/shared/utils/user-color'
 
 const props = defineProps<{
@@ -17,7 +19,9 @@ const copied = ref(false)
 const dividerLabel = computed(() => props.divider ?? props.message.dateLabel)
 
 async function copyText() {
-  const text = props.message.content.join('\n')
+  const text =
+    props.message.content.join('\n') || (props.message.audio ? 'Mensagem de áudio' : '')
+  if (!text) return
   try {
     await navigator.clipboard.writeText(text)
   } catch {
@@ -33,9 +37,12 @@ async function copyText() {
 }
 
 function reply() {
+  const excerpt =
+    props.message.content.join(' ').trim() ||
+    (props.message.audio ? 'Mensagem de áudio' : '')
   emit('reply', {
     author: props.message.author,
-    excerpt: props.message.content.join(' ').slice(0, 120),
+    excerpt: excerpt.slice(0, 120),
   })
 }
 </script>
@@ -98,6 +105,13 @@ function reply() {
             <img :src="message.image" alt="Imagem enviada" class="max-h-80 w-full object-cover" />
           </div>
 
+          <AudioMessagePlayer
+            v-if="message.audio"
+            :src="message.audio.url"
+            :duration-ms="message.audio.durationMs"
+            class="mt-1.5 mb-1"
+          />
+
           <p
             v-for="(line, index) in message.content"
             :key="index"
@@ -127,7 +141,7 @@ function reply() {
           type="button"
           class="focus-brand text-muted-foreground hover:bg-accent hover:text-foreground flex h-8 w-8 items-center justify-center rounded-md"
           aria-label="Responder mensagem"
-          title="Responder"
+          v-tooltip="'Responder'"
           @click="reply"
         >
           <Reply class="h-4 w-4" />
@@ -136,7 +150,7 @@ function reply() {
           type="button"
           class="focus-brand text-muted-foreground hover:bg-accent hover:text-foreground flex h-8 w-8 items-center justify-center rounded-md"
           :aria-label="copied ? 'Texto copiado' : 'Copiar texto'"
-          title="Copiar"
+          v-tooltip="copied ? 'Copiado' : 'Copiar'"
           @click="copyText"
         >
           <Check v-if="copied" class="text-presence-online h-4 w-4" />

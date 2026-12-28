@@ -26,10 +26,26 @@ export const UpdateProfileSchema = z.object({
 export type UpdateProfileInput = z.infer<typeof UpdateProfileSchema>
 
 export const STATUS_OPTIONS = [
-  { value: 'ONLINE', label: 'Online' },
-  { value: 'IDLE', label: 'Ausente' },
-  { value: 'DO_NOT_DISTURB', label: 'Não perturbar' },
-  { value: 'OFFLINE', label: 'Offline' },
+  {
+    value: 'ONLINE',
+    label: 'Online',
+    description: 'Disponível e recebendo notificações',
+  },
+  {
+    value: 'IDLE',
+    label: 'Ausente',
+    description: 'Mostra que você está longe do teclado',
+  },
+  {
+    value: 'DO_NOT_DISTURB',
+    label: 'Não perturbar',
+    description: 'Silencia sons e notificações de mensagens',
+  },
+  {
+    value: 'OFFLINE',
+    label: 'Offline',
+    description: 'Aparece indisponível para os outros',
+  },
 ] as const
 
 export type BackendStatus = (typeof STATUS_OPTIONS)[number]['value']

@@ -29,6 +29,7 @@ import { useServersStore } from '@/features/servers/state/useServersStore'
 import { useChatStore } from '@/features/chat/state/useChatStore'
 import { useMembersStore } from '@/features/members/state/useMembersStore'
 import { useAuthStore } from '@/features/auth/state/useAuthStore'
+import type { AudioAttachment } from '@/shared/types/audio'
 
 const props = defineProps<{ serverId?: string; channelId?: string }>()
 
@@ -228,6 +229,10 @@ async function onEnterCall() {
 
 async function onSend(content: string) {
   await chat.sendActive(content)
+}
+
+async function onSendAudio(audio: AudioAttachment) {
+  await chat.sendAudio(audio, chat.activeChannelId)
 }
 
 function onReply(payload: { author: string; excerpt: string }) {
@@ -547,6 +552,7 @@ function onChannelContextMenu(channelId: string, event: MouseEvent) {
         :reply-to="replyTo"
         :typing-users="chat.typingEntries"
         @send="onSend"
+        @send-audio="onSendAudio"
         @typing="onTyping"
         @cancel-reply="replyTo = null"
       />
