@@ -28,18 +28,79 @@ import {
   stopStream,
 } from '@/features/calls/services/call.api'
 import { SpeakingDetector } from '@/features/calls/services/speaking'
+import {
+  playNotificationSound,
+  playUiSound,
+  unlockUiSounds,
+} from '@/shared/services/sound-effects'
+import type { AudioAttachment } from '@/shared/types/audio'
 
 export type CallPhase = 'idle' | 'connecting' | 'active' | 'ended'
+export type CallAudioSource = 'mic' | 'presentation'
+
+export interface CallAudioPreference {
+  micVolume: number
+  micMuted: boolean
+  presentationVolume: number
+  presentationMuted: boolean
+}
+
+export interface RemoteAudioTracks {
+  mic: MediaStreamTrack | null
+  presentation: MediaStreamTrack | null
+}
 
 interface PeerEntry {
   pc: RTCPeerConnection
   pendingIce: RTCIceCandidateInit[]
   remoteReady: boolean
+  micTransceiver: RTCRtpTransceiver
+  videoTransceiver: RTCRtpTransceiver
+  screenAudioTransceiver: RTCRtpTransceiver
 }
 
-type CallSignalData = { sharing?: boolean; reply?: boolean; joined?: boolean } | null | undefined
+type CallSignalData =
+  | { sharing?: boolean; hasAudio?: boolean; reply?: boolean; joined?: boolean }
+  | null
+  | undefined
 
 const JOIN_TIMEOUT_MS = 12_000
+const AUDIO_PREFS_STORAGE_KEY = 'hermes:call:audio-prefs'
+const DEFAULT_AUDIO_PREFERENCE: CallAudioPreference = {
+  micVolume: 1,
+  micMuted: false,
+  presentationVolume: 1,
+  presentationMuted: false,
+}
+
+function clampVolume(value: unknown, fallback: number): number {
+  const numeric = typeof value === 'number' ? value : Number(value)
+  if (!Number.isFinite(numeric)) return fallback
+  return Math.min(1, Math.max(0, numeric))
+}
+
+function loadStoredAudioPreferences(): Record<string, CallAudioPreference> {
+  if (typeof localStorage === 'undefined') return {}
+  try {
+    const raw = JSON.parse(localStorage.getItem(AUDIO_PREFS_STORAGE_KEY) ?? '{}') as Record<
+      string,
+      Partial<CallAudioPreference>
+    >
+    const parsed: Record<string, CallAudioPreference> = {}
+    for (const [userId, pref] of Object.entries(raw ?? {})) {
+      if (!userId || !pref || typeof pref !== 'object') continue
+      parsed[userId] = {
+        micVolume: clampVolume(pref.micVolume, 1),
+        micMuted: Boolean(pref.micMuted),
+        presentationVolume: clampVolume(pref.presentationVolume, 1),
+        presentationMuted: Boolean(pref.presentationMuted),
+      }
+    }
+    return parsed
+  } catch {
+    return {}
+  }
+}
 
 export const useCallStore = defineStore('call', () => {
   const phase = ref<CallPhase>('idle')
@@ -49,14 +110,20 @@ export const useCallStore = defineStore('call', () => {
   const participants = ref<string[]>([])
   const participantsByChannel = ref<Record<string, CallParticipant[]>>({})
   const remoteStreams = ref<Record<string, MediaStream>>({})
+  const remoteAudioTracks = shallowRef<Record<string, RemoteAudioTracks>>({})
+  const audioPreferences = ref<Record<string, CallAudioPreference>>(loadStoredAudioPreferences())
   const localStream = shallowRef<MediaStream | null>(null)
   const screenStream = shallowRef<MediaStream | null>(null)
   const micOn = ref(true)
   const camOn = ref(false)
   const sharing = ref(false)
   const sharingPeers = ref<string[]>([])
+  const presentationAudioPeers = ref<string[]>([])
   const speaking = ref<Record<string, boolean>>({})
   const callChat = ref<CallChatEntry[]>([])
+  const callChatUnread = ref(0)
+  const callChatOpen = ref(false)
+  const callChatNotice = ref<CallChatMessage | null>(null)
   const chatSending = ref(false)
   const chatError = ref('')
   const pendingChatByClientId = ref<Record<string, string>>({})
@@ -95,6 +162,82 @@ export const useCallStore = defineStore('call', () => {
     const has = sharingPeers.value.includes(userId)
     if (active && !has) sharingPeers.value = [...sharingPeers.value, userId]
     if (!active && has) sharingPeers.value = sharingPeers.value.filter((id) => id !== userId)
+    if (!active) setPeerPresentationAudio(userId, false)
+  }
+
+  function setPeerPresentationAudio(userId: string, active: boolean) {
+    const has = presentationAudioPeers.value.includes(userId)
+    if (active && !has) {
+      presentationAudioPeers.value = [...presentationAudioPeers.value, userId]
+    }
+    if (!active && has) {
+      presentationAudioPeers.value = presentationAudioPeers.value.filter((id) => id !== userId)
+    }
+  }
+
+  function hasPresentationAudio(userId: string): boolean {
+    return presentationAudioPeers.value.includes(userId)
+  }
+
+  function persistAudioPreferences() {
+    if (typeof localStorage === 'undefined') return
+    try {
+      localStorage.setItem(AUDIO_PREFS_STORAGE_KEY, JSON.stringify(audioPreferences.value))
+    } catch {
+    }
+  }
+
+  function audioPref(userId: string): CallAudioPreference {
+    return audioPreferences.value[userId] ?? { ...DEFAULT_AUDIO_PREFERENCE }
+  }
+
+  function updateAudioPreference(
+    userId: string,
+    patch: Partial<CallAudioPreference>,
+  ): void {
+    if (!userId) return
+    const current = audioPref(userId)
+    audioPreferences.value = {
+      ...audioPreferences.value,
+      [userId]: { ...current, ...patch },
+    }
+    persistAudioPreferences()
+  }
+
+  function setUserVolume(userId: string, source: CallAudioSource, volume: number): void {
+    const clamped = clampVolume(volume, 1)
+    if (source === 'mic') {
+      updateAudioPreference(userId, {
+        micVolume: clamped,
+        ...(clamped > 0 ? { micMuted: false } : {}),
+      })
+    } else {
+      updateAudioPreference(userId, {
+        presentationVolume: clamped,
+        ...(clamped > 0 ? { presentationMuted: false } : {}),
+      })
+    }
+  }
+
+  function toggleUserMuted(userId: string, source: CallAudioSource): void {
+    const pref = audioPref(userId)
+    if (source === 'mic') {
+      const effectivelyMuted = pref.micMuted || pref.micVolume <= 0
+      updateAudioPreference(userId, {
+        micMuted: !effectivelyMuted,
+        ...(effectivelyMuted && pref.micVolume <= 0 ? { micVolume: 0.5 } : {}),
+      })
+      playUiSound(effectivelyMuted ? 'audio-unmute' : 'audio-mute')
+    } else {
+      const effectivelyMuted = pref.presentationMuted || pref.presentationVolume <= 0
+      updateAudioPreference(userId, {
+        presentationMuted: !effectivelyMuted,
+        ...(effectivelyMuted && pref.presentationVolume <= 0
+          ? { presentationVolume: 0.5 }
+          : {}),
+      })
+      playUiSound(effectivelyMuted ? 'audio-unmute' : 'audio-mute')
+    }
   }
 
   function addParticipant(userId: string) {
@@ -118,6 +261,11 @@ export const useCallStore = defineStore('call', () => {
       const next = { ...remoteStreams.value }
       delete next[userId]
       remoteStreams.value = next
+    }
+    if (remoteAudioTracks.value[userId]) {
+      const nextAudio = { ...remoteAudioTracks.value }
+      delete nextAudio[userId]
+      remoteAudioTracks.value = nextAudio
     }
     setPeerSharing(userId, false)
     detector.detach(userId)
@@ -148,6 +296,9 @@ export const useCallStore = defineStore('call', () => {
       update.guildId === guildId.value &&
       update.channelId === channelId.value
     if (!inCurrentCall) return
+    const previousRemote = new Set(
+      participants.value.filter((id) => id && id !== selfId.value),
+    )
     const roster = new Set<string>([selfId.value, ...update.participants.map((p) => p.userId)])
     for (const existing of [...participants.value, ...peers.keys()]) {
       if (existing && existing !== selfId.value && !roster.has(existing)) {
@@ -155,6 +306,13 @@ export const useCallStore = defineStore('call', () => {
       }
     }
     participants.value = [...roster]
+    if (phase.value === 'active') {
+      const nextRemote = [...roster].filter((id) => id && id !== selfId.value)
+      const joined = nextRemote.some((id) => !previousRemote.has(id))
+      const left = [...previousRemote].some((id) => !roster.has(id))
+      if (joined) playUiSound('participant-join')
+      else if (left) playUiSound('participant-leave')
+    }
   }
 
   async function loadGuildParticipants(targetGuildId: string): Promise<void> {
@@ -165,6 +323,18 @@ export const useCallStore = defineStore('call', () => {
   }
 
   // ---- Chat exclusivo da chamada ----
+
+  function registerIncomingCallChat(raw: CallChatMessage) {
+    if (phase.value !== 'active') return
+    if (raw.userId === selfId.value) return
+    playNotificationSound('call-message', {
+      status: useAuthStore().user?.status,
+    })
+    if (!callChatOpen.value) {
+      callChatUnread.value += 1
+      callChatNotice.value = raw
+    }
+  }
 
   function upsertCallChat(raw: CallChatMessage) {
     const mapped: CallChatMessage = { ...raw }
@@ -180,13 +350,28 @@ export const useCallStore = defineStore('call', () => {
       delete pendingChatByClientId.value[raw.clientMessageId as string]
     } else if (!callChat.value.some((item) => item.id === raw.id)) {
       callChat.value.push(mapped)
+      registerIncomingCallChat(mapped)
     }
     chatSending.value = Object.keys(pendingChatByClientId.value).length > 0
   }
 
-  function sendCallChat(content: string): boolean {
+  function markCallChatRead() {
+    callChatUnread.value = 0
+    callChatNotice.value = null
+  }
+
+  function dismissCallChatNotice() {
+    callChatNotice.value = null
+  }
+
+  function setCallChatOpen(open: boolean) {
+    callChatOpen.value = open
+    if (open) markCallChatRead()
+  }
+
+  function sendCallEntry(content: string, audio?: AudioAttachment): boolean {
     const text = content.trim()
-    if (!text || phase.value !== 'active') return false
+    if ((!text && !audio) || phase.value !== 'active') return false
     const auth = useAuthStore()
     const clientMessageId = newClientId()
     const tempId = `pending-${clientMessageId}`
@@ -198,6 +383,13 @@ export const useCallStore = defineStore('call', () => {
       username: auth.user?.username ?? '',
       color: auth.user?.nameColor ?? null,
       content: text,
+      ...(audio
+        ? {
+            kind: 'AUDIO',
+            audioUrl: audio.url,
+            audioDurationMs: audio.durationMs,
+          }
+        : {}),
       createdAt: new Date().toISOString(),
       pending: true,
     }
@@ -221,22 +413,33 @@ export const useCallStore = defineStore('call', () => {
     }
 
     try {
-      callSocket.sendChat({ content: text, clientMessageId }, (ack) => {
-        if (!ack.ok) {
-          markFailed(ack.error ?? 'Falha ao enviar mensagem')
-          return
-        }
-        if (ack.message) {
-          upsertCallChat({
-            ...ack.message,
-            clientMessageId: ack.clientMessageId ?? ack.message.clientMessageId,
-          })
-        }
-      })
+      callSocket.sendChat(
+        { content: text, clientMessageId, ...(audio ? { audio } : {}) },
+        (ack) => {
+          if (!ack.ok) {
+            markFailed(ack.error ?? 'Falha ao enviar mensagem')
+            return
+          }
+          if (ack.message) {
+            upsertCallChat({
+              ...ack.message,
+              clientMessageId: ack.clientMessageId ?? ack.message.clientMessageId,
+            })
+          }
+        },
+      )
     } catch {
       markFailed('Conexão indisponível para enviar mensagem.')
     }
     return true
+  }
+
+  function sendCallChat(content: string): boolean {
+    return sendCallEntry(content)
+  }
+
+  function sendCallAudio(audio: AudioAttachment): boolean {
+    return sendCallEntry('', audio)
   }
 
   // ---- Speaking (borda verde) ----
@@ -277,19 +480,36 @@ export const useCallStore = defineStore('call', () => {
     })
   }
 
-  function syncRemoteTracks(userId: string, pc: RTCPeerConnection) {
-    // Garante que tracks de receivers sem msid (vídeo pré-negociado para
-    // screen share) também entrem no stream exibido no tile remoto.
+  function registerRemoteTrack(
+    userId: string,
+    entry: PeerEntry,
+    track: MediaStreamTrack,
+    transceiver?: RTCRtpTransceiver,
+  ) {
     const current = remoteStreams.value[userId] ?? new MediaStream()
-    pc.getReceivers().forEach((receiver) => {
-      const track = receiver.track
-      if (track && !current.getTracks().some((item) => item.id === track.id)) {
-        current.addTrack(track)
-      }
-    })
-    if (current.getTracks().length) {
-      remoteStreams.value = { ...remoteStreams.value, [userId]: current }
+    if (!current.getTracks().some((item) => item.id === track.id)) {
+      current.addTrack(track)
     }
+    remoteStreams.value = { ...remoteStreams.value, [userId]: current }
+
+    if (track.kind !== 'audio') return
+    const currentAudio = remoteAudioTracks.value[userId] ?? {
+      mic: null,
+      presentation: null,
+    }
+    const isPresentation = transceiver === entry.screenAudioTransceiver
+    const next: RemoteAudioTracks = {
+      mic: isPresentation ? currentAudio.mic : track,
+      presentation: isPresentation ? track : currentAudio.presentation,
+    }
+    remoteAudioTracks.value = { ...remoteAudioTracks.value, [userId]: next }
+  }
+
+  function syncRemoteTracks(userId: string, entry: PeerEntry) {
+    entry.pc.getTransceivers().forEach((transceiver) => {
+      const track = transceiver.receiver.track
+      if (track) registerRemoteTrack(userId, entry, track, transceiver)
+    })
   }
 
   function ensurePeer(userId: string): PeerEntry {
@@ -297,20 +517,30 @@ export const useCallStore = defineStore('call', () => {
     if (existing) return existing
 
     const pc = createPeerConnection(iceServers.value)
-    const entry: PeerEntry = { pc, pendingIce: [], remoteReady: false }
-    peers.set(userId, entry)
-
     const stream = localStream.value
+    const micTrack = stream?.getAudioTracks()[0] ?? null
     const videoTrack = stream?.getVideoTracks()[0] ?? null
-    if (stream) {
-      stream.getAudioTracks().forEach((track) => pc.addTrack(track, stream))
-      if (videoTrack) pc.addTrack(videoTrack, stream)
+    const screenAudioTrack = screenStream.value?.getAudioTracks()[0] ?? null
+
+    const micTransceiver = pc.addTransceiver(micTrack ?? 'audio', {
+      direction: 'sendrecv',
+    })
+    const videoTransceiver = pc.addTransceiver(videoTrack ?? 'video', {
+      direction: 'sendrecv',
+    })
+    const screenAudioTransceiver = pc.addTransceiver(screenAudioTrack ?? 'audio', {
+      direction: 'sendrecv',
+    })
+
+    const entry: PeerEntry = {
+      pc,
+      pendingIce: [],
+      remoteReady: false,
+      micTransceiver,
+      videoTransceiver,
+      screenAudioTransceiver,
     }
-    if (!videoTrack) {
-      // Modo áudio-only: pré-negocia um m-line de vídeo com sender vazio para
-      // o screen share usar replaceTrack sem renegociar a conexão.
-      pc.addTransceiver('video', { direction: 'sendrecv' })
-    }
+    peers.set(userId, entry)
 
     pc.onicecandidate = (event) => {
       if (event.candidate) {
@@ -319,12 +549,7 @@ export const useCallStore = defineStore('call', () => {
     }
 
     pc.ontrack = (event) => {
-      // Acumula tracks por peer: addTransceiver sem msid chega sem event.streams.
-      const current = remoteStreams.value[userId] ?? new MediaStream()
-      if (!current.getTracks().some((track) => track.id === event.track.id)) {
-        current.addTrack(event.track)
-      }
-      remoteStreams.value = { ...remoteStreams.value, [userId]: current }
+      registerRemoteTrack(userId, entry, event.track, event.transceiver)
     }
 
     pc.onconnectionstatechange = () => {
@@ -362,7 +587,7 @@ export const useCallStore = defineStore('call', () => {
       await pc.setRemoteDescription(description)
       entry.remoteReady = true
       flushPendingIce(entry)
-      syncRemoteTracks(from, pc)
+      syncRemoteTracks(from, entry)
       const answer = await pc.createAnswer()
       await pc.setLocalDescription(answer)
       sendSignal(from, CallSignalType.answer, pc.localDescription?.toJSON())
@@ -380,7 +605,7 @@ export const useCallStore = defineStore('call', () => {
       await entry.pc.setRemoteDescription(description)
       entry.remoteReady = true
       flushPendingIce(entry)
-      syncRemoteTracks(from, entry.pc)
+      syncRemoteTracks(from, entry)
     } catch {
       error.value = 'Falha ao concluir a conexão com outro participante.'
     }
@@ -404,19 +629,30 @@ export const useCallStore = defineStore('call', () => {
   function handleAnnounce(from: string, data: CallSignalData) {
     addParticipant(from)
     ensurePeer(from)
-    if (typeof data?.sharing === 'boolean') setPeerSharing(from, data.sharing)
+    if (typeof data?.sharing === 'boolean') {
+      setPeerSharing(from, data.sharing)
+      if (data.sharing) setPeerPresentationAudio(from, Boolean(data.hasAudio))
+    }
     // Responde uma única vez para o recém-chegado descobrir os peers existentes.
     if (!announcedTo.has(from)) {
       announcedTo.add(from)
-      sendSignal(from, CallSignalType.announce, { reply: true, sharing: sharing.value })
+      sendSignal(from, CallSignalType.announce, {
+        reply: true,
+        sharing: sharing.value,
+        hasAudio: Boolean(screenStream.value?.getAudioTracks().length),
+      })
     }
     // Regra determinística anti-glare: só o maior userId inicia a oferta.
     if (selfId.value && selfId.value > from) void createOffer(from)
   }
 
   function handleShare(from: string, data: CallSignalData) {
-    if (typeof data?.sharing === 'boolean') {
-      setPeerSharing(from, data.sharing)
+    if (typeof data?.sharing !== 'boolean') return
+    const wasSharing = sharingPeers.value.includes(from)
+    setPeerSharing(from, data.sharing)
+    setPeerPresentationAudio(from, data.sharing && Boolean(data.hasAudio))
+    if (phase.value === 'active' && data.sharing !== wasSharing) {
+      playUiSound(data.sharing ? 'screen-share-start' : 'screen-share-stop')
     }
   }
 
@@ -490,6 +726,7 @@ export const useCallStore = defineStore('call', () => {
     })
     peers.clear()
     remoteStreams.value = {}
+    remoteAudioTracks.value = {}
   }
 
   function releaseMedia() {
@@ -506,8 +743,12 @@ export const useCallStore = defineStore('call', () => {
     releaseMedia()
     detector.stop()
     sharingPeers.value = []
+    presentationAudioPeers.value = []
     speaking.value = {}
     callChat.value = []
+    callChatUnread.value = 0
+    callChatOpen.value = false
+    callChatNotice.value = null
     chatSending.value = false
     chatError.value = ''
     pendingChatByClientId.value = {}
@@ -548,9 +789,11 @@ export const useCallStore = defineStore('call', () => {
     detector.stop()
     speaking.value = {}
     sharingPeers.value = []
+    presentationAudioPeers.value = []
   }
 
   async function start(targetGuildId: string, targetChannelId: string) {
+    unlockUiSounds()
     if (!targetGuildId || !targetChannelId) {
       fail('Servidor ou canal inválido para iniciar a chamada.')
       return
@@ -567,10 +810,14 @@ export const useCallStore = defineStore('call', () => {
     room.value = roomForCall(targetGuildId, targetChannelId)
     participants.value = [selfId.value]
     callChat.value = []
+    callChatUnread.value = 0
+    callChatOpen.value = false
+    callChatNotice.value = null
     pendingChatByClientId.value = {}
     chatSending.value = false
     chatError.value = ''
     sharingPeers.value = []
+    presentationAudioPeers.value = []
     speaking.value = {}
     announcedTo.clear()
     error.value = ''
@@ -614,6 +861,7 @@ export const useCallStore = defineStore('call', () => {
       }
       callChat.value = (ack.chat ?? []).map((message) => ({ ...message }))
       phase.value = 'active'
+      playUiSound('call-join')
       // Anuncia presença (e estado de share) para os peers que já estão na room.
       sendSignal('*', CallSignalType.announce, { joined: true, sharing: sharing.value })
     })
@@ -621,6 +869,7 @@ export const useCallStore = defineStore('call', () => {
 
   function end() {
     clearJoinTimer()
+    if (phase.value === 'active') playUiSound('call-leave')
     if (room.value) {
       // Avisa os peers antes de sair (o backend não faz broadcast de call:leave).
       sendSignal('*', CallSignalType.bye, {})
@@ -644,8 +893,12 @@ export const useCallStore = defineStore('call', () => {
     micOn.value = true
     camOn.value = false
     sharingPeers.value = []
+    presentationAudioPeers.value = []
     speaking.value = {}
     callChat.value = []
+    callChatUnread.value = 0
+    callChatOpen.value = false
+    callChatNotice.value = null
     chatSending.value = false
     chatError.value = ''
     pendingChatByClientId.value = {}
@@ -657,42 +910,30 @@ export const useCallStore = defineStore('call', () => {
     if (!localStream.value?.getAudioTracks().length) return
     micOn.value = !micOn.value
     setTrackEnabled(localStream.value, 'audio', micOn.value)
+    playUiSound(micOn.value ? 'mic-unmute' : 'mic-mute')
   }
 
   function toggleCam() {
     if (!localStream.value?.getVideoTracks().length) return
     camOn.value = !camOn.value
     setTrackEnabled(localStream.value, 'video', camOn.value)
-  }
-
-  function findVideoSender(pc: RTCPeerConnection): RTCRtpSender | null {
-    const transceiver = pc.getTransceivers().find(
-      (item) => item.receiver.track?.kind === 'video',
-    )
-    if (transceiver?.sender) return transceiver.sender
-    return pc.getSenders().find((item) => item.track?.kind === 'video') ?? null
+    playUiSound(camOn.value ? 'camera-on' : 'camera-off')
   }
 
   async function replaceOutgoingVideo(track: MediaStreamTrack | null) {
-    for (const [userId, entry] of peers.entries()) {
-      let sender = findVideoSender(entry.pc)
-      if (!sender) {
-        if (!track) continue
-        // Defensivo (conexão antiga sem m-line de vídeo): cria o sender e
-        // renegocia para o peer receber a nova faixa.
-        const stream = screenStream.value
-        const transceiver = entry.pc.addTransceiver(track, {
-          direction: 'sendonly',
-          ...(stream ? { streams: [stream] } : {}),
-        })
-        sender = transceiver.sender
-        await createOffer(userId)
-        continue
-      }
+    for (const [, entry] of peers.entries()) {
       try {
-        await sender.replaceTrack(track)
+        await entry.videoTransceiver.sender.replaceTrack(track)
       } catch {
-        // Sender removido/negociação em andamento: ignora.
+      }
+    }
+  }
+
+  async function replaceOutgoingScreenAudio(track: MediaStreamTrack | null) {
+    for (const [, entry] of peers.entries()) {
+      try {
+        await entry.screenAudioTransceiver.sender.replaceTrack(track)
+      } catch {
       }
     }
   }
@@ -712,12 +953,20 @@ export const useCallStore = defineStore('call', () => {
       screenStream.value = null
       return
     }
+    const screenAudioTrack = screenStream.value.getAudioTracks()[0] ?? null
     sharing.value = true
     track.addEventListener('ended', () => {
       void stopScreenShare()
     })
-    await replaceOutgoingVideo(track)
-    sendSignal('*', CallSignalType.share, { sharing: true })
+    await Promise.all([
+      replaceOutgoingVideo(track),
+      replaceOutgoingScreenAudio(screenAudioTrack),
+    ])
+    sendSignal('*', CallSignalType.share, {
+      sharing: true,
+      hasAudio: Boolean(screenAudioTrack),
+    })
+    playUiSound('screen-share-start')
   }
 
   async function stopScreenShare() {
@@ -725,9 +974,13 @@ export const useCallStore = defineStore('call', () => {
     stopStream(screenStream.value)
     screenStream.value = null
     sharing.value = false
-    sendSignal('*', CallSignalType.share, { sharing: false })
+    sendSignal('*', CallSignalType.share, { sharing: false, hasAudio: false })
+    playUiSound('screen-share-stop')
     const cameraTrack = localStream.value?.getVideoTracks()[0] ?? null
-    await replaceOutgoingVideo(cameraTrack)
+    await Promise.all([
+      replaceOutgoingVideo(cameraTrack),
+      replaceOutgoingScreenAudio(null),
+    ])
   }
 
   return {
@@ -738,6 +991,11 @@ export const useCallStore = defineStore('call', () => {
     participants,
     participantsByChannel,
     remoteStreams,
+    remoteAudioTracks,
+    audioPreferences,
+    audioPref,
+    setUserVolume,
+    toggleUserMuted,
     localStream,
     screenStream,
     micOn,
@@ -746,6 +1004,8 @@ export const useCallStore = defineStore('call', () => {
     sharingPeers,
     speaking,
     callChat,
+    callChatUnread,
+    callChatNotice,
     chatSending,
     chatError,
     error,
@@ -759,8 +1019,13 @@ export const useCallStore = defineStore('call', () => {
     participantInfo,
     loadGuildParticipants,
     sendCallChat,
+    sendCallAudio,
+    markCallChatRead,
+    dismissCallChatNotice,
+    setCallChatOpen,
     isSpeaking,
     isSharing,
+    hasPresentationAudio,
     start,
     end,
     reset,

@@ -2,6 +2,7 @@
 import { Hash, PanelLeft, Phone, Users } from '@lucide/vue'
 import ThemeToggle from '@/shared/components/ThemeToggle.vue'
 import ConnectionPill from '@/features/chat/components/ConnectionPill.vue'
+import { vTooltip } from '@/shared/components/ui/tooltip'
 import type { ChatConnectionStatus } from '@/features/chat/services/chat.socket'
 
 defineProps<{
@@ -45,7 +46,7 @@ const emit = defineEmits<{
         type="button"
         class="focus-brand text-muted-foreground hover:bg-accent hover:text-foreground hidden h-10 w-10 items-center justify-center rounded-lg sm:flex"
         aria-label="Iniciar chamada de voz"
-        title="Iniciar chamada"
+        v-tooltip="'Iniciar chamada'"
         @click="emit('start-call')"
       >
         <Phone class="h-5 w-5" />
@@ -55,7 +56,7 @@ const emit = defineEmits<{
         class="focus-brand text-muted-foreground hover:bg-accent hover:text-foreground flex h-10 w-10 items-center justify-center rounded-lg"
         :aria-label="membersOpen ? 'Ocultar membros' : 'Mostrar membros'"
         :aria-expanded="membersOpen"
-        title="Membros"
+        v-tooltip="'Membros'"
         @click="emit('toggle-members')"
       >
         <Users class="h-5 w-5" />

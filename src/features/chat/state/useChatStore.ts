@@ -19,6 +19,8 @@ import type { Message, TypingUser } from '@/features/chat/types/message.schema'
 import { useAuthStore } from '@/features/auth/state/useAuthStore'
 import { useMembersStore } from '@/features/members/state/useMembersStore'
 import { newClientId } from '@/shared/utils/client-id'
+import { playNotificationSound } from '@/shared/services/sound-effects'
+import type { AudioAttachment } from '@/shared/types/audio'
 
 export type ChatMessage = Message & {
   clientMessageId?: string
@@ -132,6 +134,7 @@ export const useChatStore = defineStore('chat', () => {
   function upsertIncoming(channelId: string, raw: BackendMessage) {
     ensureChannel(channelId)
     const mapped: ChatMessage = { ...mapBackendMessage(raw), channelId, pending: false }
+    let insertedIncoming = false
     // Se chegou eco da mensagem otimista, confirma o pendente.
     if (raw.clientMessageId && pendingByClientId.value[raw.clientMessageId]) {
       const tempId = pendingByClientId.value[raw.clientMessageId]
@@ -142,7 +145,16 @@ export const useChatStore = defineStore('chat', () => {
       delete pendingByClientId.value[raw.clientMessageId]
     } else {
       const list = byChannel.value[channelId]
-      if (!list.some((m) => m.id === mapped.id)) list.push(mapped)
+      if (!list.some((m) => m.id === mapped.id)) {
+        list.push(mapped)
+        insertedIncoming = true
+      }
+    }
+    if (insertedIncoming) {
+      const auth = useAuthStore()
+      if (mapped.authorId !== auth.user?.id) {
+        playNotificationSound('message-notification', { status: auth.user?.status })
+      }
     }
     if (mapped.id) lastMessageId.value[channelId] = mapped.id
   }
@@ -245,10 +257,14 @@ export const useChatStore = defineStore('chat', () => {
     delete pendingByClientId.value[clientMessageId]
   }
 
-  async function send(content: string, channelId?: string): Promise<boolean> {
+  async function send(
+    content: string,
+    channelId?: string,
+    audio?: AudioAttachment,
+  ): Promise<boolean> {
     const target = channelId ?? activeChannelId.value
     const text = content.trim()
-    if (!text) return false
+    if (!text && !audio) return false
     const auth = useAuthStore()
     bindSocketOnce()
     ensureChannel(target)
@@ -265,7 +281,8 @@ export const useChatStore = defineStore('chat', () => {
       authorColor: auth.user?.nameColor ?? null,
       avatar: auth.user?.avatarUrl ?? undefined,
       fallback,
-      content: [text],
+      content: text ? [text] : [],
+      audio,
       timestamp: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
       badges: [],
       isDev: false,
@@ -282,7 +299,7 @@ export const useChatStore = defineStore('chat', () => {
     // Timeout de ack: se não confirmar, tenta REST uma vez.
     const ackTimeout = setTimeout(async () => {
       if (!pendingByClientId.value[clientMessageId]) return
-      const res = await chatApi.sendRest(target, text, clientMessageId)
+      const res = await chatApi.sendRest(target, text, clientMessageId, audio)
       sending.value = false
       if (!res.success) {
         error.value = res.message
@@ -296,11 +313,16 @@ export const useChatStore = defineStore('chat', () => {
     try {
       ensureChatSocket()
       joinChannel(target)
-      sendChatMessage({ channelId: target, content: text, clientMessageId })
+      sendChatMessage({
+        channelId: target,
+        content: text,
+        clientMessageId,
+        ...(audio ? { audio } : {}),
+      })
     } catch {
       // Socket indisponível: cai direto no REST.
       clearTimeout(ackTimeout)
-      const res = await chatApi.sendRest(target, text, clientMessageId)
+      const res = await chatApi.sendRest(target, text, clientMessageId, audio)
       sending.value = false
       if (!res.success) {
         error.value = res.message
@@ -325,6 +347,10 @@ export const useChatStore = defineStore('chat', () => {
 
   async function sendActive(content: string): Promise<boolean> {
     return send(content, activeChannelId.value)
+  }
+
+  async function sendAudio(audio: AudioAttachment, channelId?: string): Promise<boolean> {
+    return send('', channelId, audio)
   }
 
   function notifyTyping(channelId?: string) {
@@ -366,6 +392,7 @@ export const useChatStore = defineStore('chat', () => {
     setActive,
     send,
     sendActive,
+    sendAudio,
     notifyTyping,
     resetChat,
   }

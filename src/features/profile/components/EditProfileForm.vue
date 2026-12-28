@@ -154,7 +154,11 @@ function submit() {
           </div>
         </div>
       </FormField>
-      <FormField label="Status" :error="fieldErrors.status">
+      <FormField
+        label="Status"
+        :error="fieldErrors.status"
+        hint="Seu status aparece para os membros e define se os sons de notificação tocam."
+      >
         <StatusSelect v-model="form.status" />
       </FormField>
       <p v-if="serverError" class="text-destructive text-sm">{{ serverError }}</p>
