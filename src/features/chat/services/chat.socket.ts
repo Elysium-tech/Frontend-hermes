@@ -1,6 +1,7 @@
 import { io, type Socket } from 'socket.io-client'
 import { TOKEN_STORAGE_KEY } from '@/services/api'
 import type { BackendMessage } from '@/features/chat/services/chat.api'
+import type { AudioAttachment } from '@/shared/types/audio'
 
 export type ChatConnectionStatus = 'connected' | 'disconnected' | 'error'
 
@@ -18,6 +19,7 @@ export interface SendPayload {
   channelId: string
   content: string
   clientMessageId: string
+  audio?: AudioAttachment
 }
 
 export interface ChatAck {

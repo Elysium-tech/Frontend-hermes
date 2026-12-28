@@ -1,5 +1,11 @@
 import { z } from 'zod'
 
+export const MessageAudioSchema = z.object({
+  url: z.string().min(1),
+  durationMs: z.number().int().positive(),
+  mimeType: z.string().optional(),
+})
+
 export const MessageSchema = z.object({
   id: z.string(),
   author: z.string(),
@@ -8,6 +14,7 @@ export const MessageSchema = z.object({
   avatar: z.string().optional(),
   fallback: z.string().default('??'),
   content: z.array(z.string()),
+  audio: MessageAudioSchema.optional(),
   timestamp: z.string(),
   createdAt: z.string().optional(),
   dateLabel: z.string().optional(),
