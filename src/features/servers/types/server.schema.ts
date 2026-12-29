@@ -40,14 +40,33 @@ export interface BackendChannel {
   type?: string
 }
 
+export type GuildRole = 'OWNER' | 'ADMIN' | 'MODERATOR' | 'MEMBER'
+
 export interface BackendGuild {
   id: string
   name: string
   description?: string | null
   iconUrl?: string | null
   ownerId?: string
+  /** Papel do usuário autenticado no servidor (RBAC do backend). */
+  role?: GuildRole | string
+  /** Permissões efetivas do usuário autenticado no servidor. */
+  permissions?: string[]
   channels: BackendChannel[]
 }
+
+export const GUILD_PERMISSIONS = {
+  guildUpdate: 'guild:update',
+  guildDelete: 'guild:delete',
+  guildTransferOwnership: 'guild:transfer_ownership',
+  channelCreate: 'channel:create',
+  channelUpdate: 'channel:update',
+  channelDelete: 'channel:delete',
+  memberAdd: 'member:add',
+  memberRemove: 'member:remove',
+  memberRole: 'member:role',
+  inviteCreate: 'invite:create',
+} as const
 
 export const CreateGuildSchema = z.object({
   name: z.string().min(2, 'Nome deve ter no mínimo 2 caracteres').max(50, 'Nome deve ter no máximo 50 caracteres'),

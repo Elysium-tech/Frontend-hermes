@@ -19,6 +19,8 @@ const props = defineProps<{
   guildId?: string
   canShare?: boolean
   canManage?: boolean
+  canEditServer?: boolean
+  canDeleteServer?: boolean
   flush?: boolean
   voiceParticipants?: Record<string, CallParticipant[]>
 }>()
@@ -165,7 +167,7 @@ async function copy() {
           Convidar pessoas
         </button>
         <button
-          v-if="canManage"
+          v-if="canEditServer"
           type="button"
           role="menuitem"
           class="hover:bg-accent hover:text-accent-foreground focus-brand flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm"
@@ -175,7 +177,7 @@ async function copy() {
           Editar servidor
         </button>
         <button
-          v-if="canManage"
+          v-if="canDeleteServer"
           type="button"
           role="menuitem"
           class="text-destructive hover:bg-destructive/10 focus-brand flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm"
@@ -185,10 +187,10 @@ async function copy() {
           Apagar servidor
         </button>
         <p
-          v-if="!canManage && !canShare"
+          v-if="!canManage && !canShare && !canEditServer && !canDeleteServer"
           class="text-muted-foreground px-2.5 py-2 text-xs"
         >
-          Só o dono do servidor pode criar canais e convites.
+          Você não tem permissão para gerenciar este servidor.
         </p>
         </div>
       </Transition>
