@@ -5,6 +5,7 @@ import {
   groupMembers,
   mapBackendMemberList,
   presenceFromStatus,
+  roleLabel,
   type Member,
 } from '@/features/members/types/member.schema'
 import { onChatPresence } from '@/features/chat/services/chat.socket'
@@ -48,5 +49,17 @@ export const useMembersStore = defineStore('members', () => {
     members.value = mapBackendMemberList(res.body.members)
   }
 
-  return { members, groups, loading, error, activeChannelId, load }
+  /** Atualiza papel localmente (evento guild:member-updated / resposta da API). */
+  function setRole(userId: string, role: string) {
+    const member = members.value.find((item) => item.id === userId)
+    if (!member) return
+    member.role = role.toUpperCase()
+    member.roleLabel = roleLabel(member.role)
+  }
+
+  function removeMember(userId: string) {
+    members.value = members.value.filter((item) => item.id !== userId)
+  }
+
+  return { members, groups, loading, error, activeChannelId, load, setRole, removeMember }
 })

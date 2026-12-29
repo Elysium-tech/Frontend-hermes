@@ -29,6 +29,23 @@ export const useServersStore = defineStore('servers', () => {
     const dto = rawGuilds.value.find((g) => g.id === activeGuildId.value)
     return dto ? backendGuildToServer(dto) : null
   })
+  const activeGuild = computed<BackendGuild | null>(
+    () => rawGuilds.value.find((g) => g.id === activeGuildId.value) ?? null,
+  )
+  const activeRole = computed<string>(() => {
+    const guild = activeGuild.value
+    if (!guild) return 'MEMBER'
+    if (guild.role) return String(guild.role).toUpperCase()
+    return guild.ownerId && guild.ownerId === useAuthStore().user?.id ? 'OWNER' : 'MEMBER'
+  })
+
+  /** Checa permissão RBAC vinda do backend (fallback legado: dono da guild). */
+  function can(permission: string): boolean {
+    const guild = activeGuild.value
+    if (!guild) return false
+    if (Array.isArray(guild.permissions)) return guild.permissions.includes(permission)
+    return Boolean(guild.ownerId) && guild.ownerId === useAuthStore().user?.id
+  }
 
   function handleUnauthorized(status?: number) {
     if (status === 401) {
@@ -134,6 +151,9 @@ export const useServersStore = defineStore('servers', () => {
     rawGuilds,
     guilds,
     server,
+    activeGuild,
+    activeRole,
+    can,
     activeGuildId,
     activeChannelId,
     loading,

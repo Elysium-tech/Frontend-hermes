@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMediaQuery } from '@vueuse/core'
 import { Hash, MessageSquare, Plus } from '@lucide/vue'
@@ -7,14 +7,18 @@ import GuildRail from '@/features/servers/components/GuildRail.vue'
 import ChannelSidebar from '@/features/servers/components/ChannelSidebar.vue'
 import CreateGuildForm from '@/features/servers/components/CreateGuildForm.vue'
 import CreateChannelForm from '@/features/servers/components/CreateChannelForm.vue'
-import type {
-  CreateChannelInput,
-  CreateGuildInput,
+import {
+  GUILD_PERMISSIONS,
+  type CreateChannelInput,
+  type CreateGuildInput,
 } from '@/features/servers/types/server.schema'
 import ChatHeader from '@/features/chat/components/ChatHeader.vue'
 import MessageList from '@/features/chat/components/MessageList.vue'
 import ChatInput from '@/features/chat/components/ChatInput.vue'
 import MemberList from '@/features/members/components/MemberList.vue'
+import { roleLabel, type AssignableRole } from '@/features/members/types/member.schema'
+import { membersApi } from '@/features/members/services/members.api'
+import { onGuildEvent, type GuildEvent } from '@/features/chat/services/chat.socket'
 import CallOverlay from '@/features/calls/components/CallOverlay.vue'
 import VoiceLobby from '@/features/calls/components/VoiceLobby.vue'
 import { useCallStore } from '@/features/calls/state/useCallStore'
@@ -59,12 +63,15 @@ const routeChannelId = computed(
 
 const hasGuilds = computed(() => servers.rawGuilds.length > 0)
 const hasChannel = computed(() => Boolean(servers.activeChannelId))
-const activeGuildDto = computed(() =>
-  servers.rawGuilds.find((guild) => guild.id === servers.activeGuildId),
-)
-const canManage = computed(
-  () => Boolean(activeGuildDto.value?.ownerId) && activeGuildDto.value?.ownerId === auth.user?.id,
-)
+const canManage = computed(() => servers.can(GUILD_PERMISSIONS.channelCreate))
+const canInvite = computed(() => servers.can(GUILD_PERMISSIONS.inviteCreate))
+const isOwner = computed(() => servers.activeRole === 'OWNER')
+const canManageRoles = computed(() => servers.can(GUILD_PERMISSIONS.memberRole))
+const transferTarget = ref<{ userId: string; name: string } | null>(null)
+const memberActionBusy = ref(false)
+const memberFeedback = ref<{ kind: 'success' | 'error'; text: string } | null>(null)
+let feedbackTimer: ReturnType<typeof setTimeout> | null = null
+let unbindGuildEvents: (() => void) | null = null
 const activeChannel = computed(() =>
   servers.server?.groups
     .flatMap((group) => group.channels)
@@ -128,7 +135,18 @@ async function init() {
   initializing.value = false
 }
 
-onMounted(init)
+onMounted(() => {
+  unbindGuildEvents = onGuildEvent((event) => {
+    void handleGuildEvent(event)
+  })
+  void init()
+})
+
+onBeforeUnmount(() => {
+  unbindGuildEvents?.()
+  unbindGuildEvents = null
+  if (feedbackTimer) clearTimeout(feedbackTimer)
+})
 
 watch(isDesktop, (desktop) => {
   if (desktop) drawer.value = null
@@ -259,6 +277,92 @@ function startCall() {
   if (!channelId) return
   openCallLobby(channelId)
 }
+
+function showMemberFeedback(kind: 'success' | 'error', text: string) {
+  memberFeedback.value = { kind, text }
+  if (feedbackTimer) clearTimeout(feedbackTimer)
+  feedbackTimer = setTimeout(() => {
+    memberFeedback.value = null
+  }, 4000)
+}
+
+function onRequestTransfer(payload: { userId: string; name: string }) {
+  memberFeedback.value = null
+  transferTarget.value = payload
+}
+
+function closeTransferModal() {
+  if (memberActionBusy.value) return
+  transferTarget.value = null
+}
+
+function onSetRole(payload: { userId: string; name: string; role: AssignableRole }) {
+  void applyMemberRole(payload)
+}
+
+async function applyMemberRole(payload: {
+  userId: string
+  name: string
+  role: AssignableRole
+}) {
+  const guildId = servers.activeGuildId
+  if (!guildId || memberActionBusy.value) return
+  memberActionBusy.value = true
+  const res = await membersApi.updateRole(guildId, payload.userId, payload.role)
+  memberActionBusy.value = false
+  if (!res.success) {
+    showMemberFeedback('error', res.message)
+    return
+  }
+  members.setRole(payload.userId, res.body.role)
+  showMemberFeedback('success', `${payload.name} agora é ${roleLabel(res.body.role)}.`)
+}
+
+async function confirmTransfer() {
+  const target = transferTarget.value
+  const guildId = servers.activeGuildId
+  if (!target || !guildId || memberActionBusy.value) return
+  memberActionBusy.value = true
+  const res = await membersApi.transferOwnership(guildId, target.userId)
+  memberActionBusy.value = false
+  if (!res.success) {
+    showMemberFeedback('error', res.message)
+    return
+  }
+  transferTarget.value = null
+  showMemberFeedback('success', `Propriedade transferida para ${target.name}.`)
+  await servers.refresh()
+  if (servers.activeChannelId) await members.load(servers.activeChannelId)
+}
+
+async function handleGuildEvent(event: GuildEvent) {
+  const active = event.guildId === servers.activeGuildId
+  switch (event.type) {
+    case 'guild:member-updated':
+      if (active && event.userId && event.role) {
+        members.setRole(event.userId, event.role)
+      }
+      return
+    case 'guild:member-removed':
+      if (!active || !event.userId) return
+      if (event.userId === auth.user?.id) {
+        await init()
+      } else {
+        members.removeMember(event.userId)
+      }
+      return
+    case 'guild:owner-transferred':
+      await servers.refresh()
+      if (active && servers.activeChannelId) await members.load(servers.activeChannelId)
+      return
+    case 'guild:updated':
+      await servers.refresh()
+      return
+    case 'guild:deleted':
+      await init()
+      return
+  }
+}
 </script>
 
 <template>
@@ -275,7 +379,7 @@ function startCall() {
       :active-channel-id="servers.activeChannelId"
       :loading="servers.loading"
       :guild-id="servers.activeGuildId"
-      :can-share="canManage"
+      :can-share="canInvite"
       :can-manage="canManage"
       :voice-participants="call.participantsByChannel"
       @select="onSelectChannel"
@@ -395,6 +499,14 @@ function startCall() {
       :groups="members.groups"
       :loading="members.loading"
       :error="members.error"
+      :guild-id="servers.activeGuildId"
+      :my-role="servers.activeRole"
+      :current-user-id="auth.user?.id ?? ''"
+      :can-manage-roles="canManageRoles"
+      :is-owner="isOwner"
+      :busy="memberActionBusy"
+      @transfer="onRequestTransfer"
+      @set-role="onSetRole"
     />
 
     <Modal
@@ -435,7 +547,7 @@ function startCall() {
         :active-channel-id="servers.activeChannelId"
         :loading="servers.loading"
         :guild-id="servers.activeGuildId"
-        :can-share="canManage"
+        :can-share="canInvite"
         :can-manage="canManage"
         :voice-participants="call.participantsByChannel"
         @select="onSelectChannel"
@@ -450,7 +562,20 @@ function startCall() {
       side="right"
       @close="drawer = null"
     >
-      <MemberList flush :groups="members.groups" :loading="members.loading" :error="members.error" />
+      <MemberList
+        flush
+        :groups="members.groups"
+        :loading="members.loading"
+        :error="members.error"
+        :guild-id="servers.activeGuildId"
+        :my-role="servers.activeRole"
+        :current-user-id="auth.user?.id ?? ''"
+        :can-manage-roles="canManageRoles"
+        :is-owner="isOwner"
+        :busy="memberActionBusy"
+        @transfer="onRequestTransfer"
+        @set-role="onSetRole"
+      />
     </Modal>
 
     <VoiceLobby
@@ -483,5 +608,50 @@ function startCall() {
         @expand="callFullscreen = true"
       />
     </template>
+
+    <Modal
+      :open="Boolean(transferTarget)"
+      title="Transferir propriedade"
+      :description="
+        transferTarget
+          ? `Tornar ${transferTarget.name} o novo dono do servidor.`
+          : undefined
+      "
+      @close="closeTransferModal"
+    >
+      <div class="text-muted-foreground space-y-3 text-sm">
+        <p>
+          Esta ação não pode ser desfeita por você:
+          <strong class="text-foreground">{{ transferTarget?.name }}</strong>
+          passa a ser o dono e poderá promover ou remover membros, editar e apagar o servidor.
+        </p>
+        <p>
+          Você continuará no servidor como
+          <strong class="text-foreground">Administrador</strong>.
+        </p>
+      </div>
+      <template #footer>
+        <Button variant="outline" :disabled="memberActionBusy" @click="closeTransferModal">
+          Cancelar
+        </Button>
+        <Button variant="danger" :loading="memberActionBusy" @click="confirmTransfer">
+          Transferir propriedade
+        </Button>
+      </template>
+    </Modal>
+
+    <div
+      v-if="memberFeedback"
+      class="bg-card fixed right-4 bottom-4 z-50 max-w-sm rounded-xl border px-4 py-3 text-sm shadow-lg"
+      :class="
+        memberFeedback.kind === 'success'
+          ? 'border-border text-foreground'
+          : 'border-destructive/40 text-destructive'
+      "
+      role="status"
+      aria-live="polite"
+    >
+      {{ memberFeedback.text }}
+    </div>
   </div>
 </template>
