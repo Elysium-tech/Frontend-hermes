@@ -15,6 +15,9 @@ export interface CallChatMessage {
   username?: string
   color?: string | null
   content: string
+  kind?: string
+  audioUrl?: string | null
+  audioDurationMs?: number | null
   createdAt: string
 }
 
@@ -32,6 +35,7 @@ export interface CallParticipantsUpdate {
 export interface CallChatSendPayload {
   content: string
   clientMessageId: string
+  audio?: import('@/shared/types/audio').AudioAttachment
 }
 
 export interface CallChatAck {

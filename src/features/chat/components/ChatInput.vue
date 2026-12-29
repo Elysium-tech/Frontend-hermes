@@ -1,8 +1,15 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
-import { ArrowUp, Loader2, X } from '@lucide/vue'
+import { ArrowUp, Loader2, Mic, X } from '@lucide/vue'
 import { ChatInputSchema, type TypingUser } from '@/features/chat/types/message.schema'
+import AudioRecordingBar from '@/features/chat/components/AudioRecordingBar.vue'
+import {
+  isVoiceRecordingSupported,
+  useVoiceRecorder,
+} from '@/features/chat/services/voice-recorder'
 import { userColor } from '@/shared/utils/user-color'
+import { vTooltip } from '@/shared/components/ui/tooltip'
+import type { AudioAttachment } from '@/shared/types/audio'
 
 const props = defineProps<{
   channelName: string
@@ -14,6 +21,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'send', content: string): void
+  (e: 'send-audio', audio: AudioAttachment): void
   (e: 'typing'): void
   (e: 'cancel-reply'): void
 }>()
@@ -22,6 +30,42 @@ const draft = ref('')
 const error = ref('')
 const field = ref<HTMLTextAreaElement | null>(null)
 let lastTyping = 0
+
+const {
+  recording,
+  paused,
+  uploading,
+  elapsedMs,
+  levels,
+  error: recorderError,
+  start: startRecorder,
+  cancel: cancelRecorder,
+  togglePause,
+  stopAndUpload,
+} = useVoiceRecorder()
+const recorderSupported = isVoiceRecordingSupported()
+const canRecord = computed(() => recorderSupported && !props.disabled && !props.sending)
+
+async function startRecording() {
+  if (!canRecord.value) return
+  error.value = ''
+  await startRecorder()
+}
+
+function cancelRecording() {
+  cancelRecorder()
+  error.value = ''
+}
+
+async function finishRecording() {
+  const audio = await stopAndUpload()
+  if (!audio) {
+    error.value = recorderError.value || 'Não foi possível enviar o áudio.'
+    return
+  }
+  error.value = ''
+  emit('send-audio', audio)
+}
 
 const typingUsers = computed(() => props.typingUsers ?? [])
 
@@ -36,6 +80,7 @@ function resize() {
 
 function onInput() {
   resize()
+  if (recorderError.value) recorderError.value = ''
   const now = Date.now()
   if (now - lastTyping > 2000) {
     lastTyping = now
@@ -112,11 +157,34 @@ defineExpose({ focus })
       </button>
     </div>
 
+    <AudioRecordingBar
+      v-if="recording || uploading"
+      :elapsed-ms="elapsedMs"
+      :levels="levels"
+      :paused="paused"
+      :uploading="uploading"
+      @cancel="cancelRecording"
+      @toggle-pause="togglePause"
+      @send="finishRecording"
+    />
+
     <form
+      v-else
       class="border-border bg-muted/50 focus-within:border-brand/50 focus-within:ring-brand/15 flex items-end gap-2 border px-2 py-1.5 transition-colors focus-within:ring-2"
       :class="replyTo ? 'rounded-b-xl rounded-t-none' : 'rounded-xl'"
       @submit.prevent="submit"
     >
+      <button
+        v-if="recorderSupported"
+        type="button"
+        :disabled="!canRecord"
+        v-tooltip="'Gravar mensagem de áudio'"
+        class="focus-brand text-muted-foreground hover:bg-accent hover:text-foreground mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors disabled:cursor-not-allowed disabled:opacity-40"
+        :aria-label="`Gravar mensagem de áudio em #${channelName}`"
+        @click="startRecording"
+      >
+        <Mic class="h-4 w-4" />
+      </button>
       <textarea
         ref="field"
         v-model="draft"
@@ -143,6 +211,8 @@ defineExpose({ focus })
       </button>
     </form>
 
-    <p v-if="error" class="text-destructive mt-1 px-1 text-xs">{{ error }}</p>
+    <p v-if="error || recorderError" class="text-destructive mt-1 px-1 text-xs">
+      {{ error || recorderError }}
+    </p>
   </div>
 </template>

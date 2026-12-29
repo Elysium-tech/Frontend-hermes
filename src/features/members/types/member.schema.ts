@@ -7,6 +7,7 @@ export const MemberSchema = z.object({
   name: z.string(),
   role: z.string().optional(),
   roleLabel: z.string().optional(),
+  avatarUrl: z.string().nullable().optional(),
   color: z.string().nullable().optional(),
   presence: PresenceSchema.optional(),
   bot: z.boolean().default(false),
@@ -28,6 +29,7 @@ export interface BackendMember {
   role: string
   displayName?: string | null
   username?: string | null
+  avatarUrl?: string | null
   color?: string | null
   status?: string | null
   lastSeenAt?: string | null
@@ -109,6 +111,7 @@ export function mapBackendMemberList(members: BackendMember[]): Member[] {
     return {
       id: m.userId,
       name,
+      avatarUrl: m.avatarUrl ?? null,
       role,
       roleLabel: roleLabel(role),
       color: m.color ?? null,

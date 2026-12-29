@@ -124,8 +124,23 @@ export async function requestDisplayMedia(): Promise<MediaStream> {
     throw new MediaPermissionError('unsupported', 'Seu navegador não suporta compartilhamento de tela.')
   }
   try {
-    return await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false })
+    return await navigator.mediaDevices.getDisplayMedia({
+      video: true,
+      audio: {
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
+      },
+    })
   } catch (err) {
+    const name = err instanceof DOMException ? err.name : ''
+    if (name === 'TypeError' || name === 'NotSupportedError' || name === 'OverconstrainedError') {
+      try {
+        return await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false })
+      } catch (fallbackErr) {
+        throw toMediaError(fallbackErr)
+      }
+    }
     throw toMediaError(err)
   }
 }

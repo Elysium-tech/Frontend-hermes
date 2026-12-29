@@ -1,6 +1,7 @@
 import { api } from '@/services/api'
 import type { ApiResponse } from '@/shared/types/api'
 import type { Message } from '@/features/chat/types/message.schema'
+import type { AudioAttachment } from '@/shared/types/audio'
 
 // MessageDTO canônico + campos legados tolerados.
 export interface BackendMessage {
@@ -9,12 +10,16 @@ export interface BackendMessage {
   authorId?: string
   authorDisplayName?: string
   authorUsername?: string
+  authorAvatarUrl?: string | null
   authorColor?: string | null
   author?: string
   displayName?: string
   username?: string
   fallback?: string
   content?: string | string[]
+  kind?: string
+  audioUrl?: string | null
+  audioDurationMs?: number | null
   text?: string
   body?: string
   timestamp?: string
@@ -79,8 +84,12 @@ export function mapBackendMessage(raw: BackendMessage): Message {
     author,
     authorId: raw.authorId,
     authorColor: raw.authorColor ?? null,
+    avatar: raw.authorAvatarUrl ?? undefined,
     fallback: raw.fallback ?? author.slice(0, 2).toUpperCase(),
     content: pickContent(raw),
+    audio: raw.audioUrl
+      ? { url: raw.audioUrl, durationMs: Math.max(1, raw.audioDurationMs ?? 1) }
+      : undefined,
     timestamp: pickTimestamp(raw),
     createdAt: raw.createdAt ?? raw.timestamp,
     dateLabel: raw.dateLabel,
@@ -130,10 +139,11 @@ export const chatApi = {
     channelId: string,
     content: string,
     clientMessageId: string,
+    audio?: AudioAttachment,
   ): Promise<ApiResponse<SendMessageBody>> {
     const { data } = await api.post<ApiResponse<SendMessageBody>>(
       `/channels/${encodeURIComponent(channelId)}/messages`,
-      { content, clientMessageId },
+      { content, clientMessageId, ...(audio ? { audio } : {}) },
     )
     return data
   },

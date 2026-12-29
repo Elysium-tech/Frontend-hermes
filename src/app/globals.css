@@ -177,6 +177,13 @@
   body {
     @apply bg-background text-foreground antialiased;
   }
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']) {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
   ::selection {
     background: var(--brand-soft);
     color: var(--foreground);

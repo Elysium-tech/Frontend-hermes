@@ -7,6 +7,7 @@ import Badge from '@/shared/components/ui/Badge.vue'
 import Button from '@/shared/components/ui/Button.vue'
 import ButtonLink from '@/shared/components/ui/ButtonLink.vue'
 import Card from '@/shared/components/ui/Card.vue'
+import Toast from '@/shared/components/ui/Toast.vue'
 import HermesLogo from '@/shared/components/HermesLogo.vue'
 import EditProfileForm from '@/features/profile/components/EditProfileForm.vue'
 import { profileService, type PublicProfile } from '@/features/profile/services/profile.api'
@@ -154,13 +155,18 @@ watch(
         </Card>
 
         <section v-if="isOwnProfile(props.id)" class="space-y-3">
-          <div class="flex items-center justify-between gap-3">
-            <h2 class="text-lg font-bold">Editar perfil</h2>
-            <span v-if="savedOk" class="text-presence-online text-sm">Perfil atualizado.</span>
-          </div>
+          <h2 class="text-lg font-bold">Editar perfil</h2>
           <EditProfileForm :user="auth.user" :saving="saving" :server-error="saveError" @save="save" />
         </section>
       </template>
     </main>
+
+    <Toast
+      :open="savedOk"
+      title="Perfil atualizado"
+      description="Suas alterações foram salvas com sucesso."
+      variant="success"
+      @close="savedOk = false"
+    />
   </div>
 </template>
