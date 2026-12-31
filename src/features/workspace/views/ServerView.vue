@@ -29,6 +29,8 @@ import { useServersStore } from '@/features/servers/state/useServersStore'
 import { useChatStore } from '@/features/chat/state/useChatStore'
 import { useMembersStore } from '@/features/members/state/useMembersStore'
 import { useAuthStore } from '@/features/auth/state/useAuthStore'
+import { useNotifications } from '@/features/notifications/services/useNotifications'
+import { useNativeCallNotification } from '@/features/calls/services/useNativeCallNotification'
 import type { AudioAttachment } from '@/shared/types/audio'
 
 const props = defineProps<{ serverId?: string; channelId?: string }>()
@@ -40,6 +42,7 @@ const chat = useChatStore()
 const members = useMembersStore()
 const auth = useAuthStore()
 const call = useCallStore()
+const notifications = useNotifications()
 
 const isDesktop = useMediaQuery('(min-width: 1024px)')
 const showMembers = ref(true)
@@ -78,6 +81,11 @@ const membersOpen = computed(() =>
   isDesktop.value ? showMembers.value : drawer.value === 'members',
 )
 const callActive = computed(() => call.isActive || call.isBusy)
+
+useNativeCallNotification({
+  channelName: computed(() => activeChannel.value?.name ?? 'Chamada de voz'),
+  guildName: computed(() => activeGuildDto.value?.name ?? 'Hermes'),
+})
 
 function channelNameFor(guildId: string, channelId: string): string {
   const guild = servers.rawGuilds.find((item) => item.id === guildId)
@@ -120,6 +128,7 @@ function resolveOrRedirect(): { guildId: string; channelId: string } | null {
 }
 
 async function init() {
+  notifications.initNotifications(router)
   servers.bindRealtime()
   initializing.value = true
   await servers.refresh()
