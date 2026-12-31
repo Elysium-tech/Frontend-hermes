@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useEventListener, useIntervalFn } from '@vueuse/core'
 import {
   ArrowLeft,
+  AudioLines,
   ChevronDown,
   ChevronUp,
   Loader2,
@@ -58,6 +59,16 @@ const showChat = ref(false)
 const collapsed = ref(false)
 const focusedUserId = ref<string | null>(null)
 const soundsOn = computed(() => uiSoundsEnabled.value)
+
+const noiseSuppressionLabel = computed(() => {
+  if (!call.noiseSuppressionSupported) {
+    return 'Redução de ruído indisponível neste navegador'
+  }
+  if (!call.noiseSuppressionEnabled) return 'Ativar redução de ruído (RNNoise)'
+  return call.noiseSuppressionActive
+    ? 'Desativar redução de ruído (RNNoise ativo)'
+    : 'Redução de ruído ligada — usando supressão nativa'
+})
 
 function onToggleSounds() {
   toggleUiSounds()
@@ -659,6 +670,23 @@ onBeforeUnmount(() => {
       >
         <MicOff v-if="!call.micOn" class="h-5 w-5" />
         <Mic v-else class="h-5 w-5" />
+      </button>
+      <button
+        type="button"
+        class="focus-brand flex cursor-pointer items-center justify-center rounded-full transition hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-40"
+        :class="[
+          isDock ? 'h-10 w-10' : 'h-12 w-12',
+          call.noiseSuppressionEnabled && call.noiseSuppressionSupported
+            ? 'bg-emerald-500/20 text-emerald-400'
+            : 'bg-white/10',
+        ]"
+        :disabled="!call.noiseSuppressionSupported"
+        :aria-label="noiseSuppressionLabel"
+        :aria-pressed="Boolean(call.noiseSuppressionEnabled && call.noiseSuppressionSupported)"
+        v-tooltip="noiseSuppressionLabel"
+        @click="call.toggleNoiseSuppression()"
+      >
+        <AudioLines class="h-5 w-5" />
       </button>
       <button
         type="button"

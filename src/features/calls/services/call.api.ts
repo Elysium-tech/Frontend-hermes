@@ -105,16 +105,36 @@ function toMediaError(err: unknown): MediaPermissionError {
   return new MediaPermissionError('unknown', 'Não foi possível acessar seus dispositivos de áudio/vídeo.')
 }
 
+/** Constraints nativas de áudio habilitadas explicitamente na captura do microfone. */
+export const LOCAL_AUDIO_CONSTRAINTS: MediaTrackConstraints = {
+  echoCancellation: true,
+  noiseSuppression: true,
+  autoGainControl: true,
+}
+
 export async function requestLocalMedia(options: LocalMediaOptions): Promise<MediaStream> {
   if (!navigator.mediaDevices?.getUserMedia) {
     throw new MediaPermissionError('unsupported', 'Seu navegador não suporta captura de áudio/vídeo.')
   }
+  const video = options.video ? { width: { ideal: 1280 }, height: { ideal: 720 } } : false
   try {
     return await navigator.mediaDevices.getUserMedia({
-      audio: options.audio,
-      video: options.video ? { width: { ideal: 1280 }, height: { ideal: 720 } } : false,
+      audio: options.audio ? { ...LOCAL_AUDIO_CONSTRAINTS } : false,
+      video,
     })
   } catch (err) {
+    const name = err instanceof DOMException ? err.name : ''
+    if (options.audio && (name === 'OverconstrainedError' || name === 'TypeError')) {
+      // Navegador antigo sem suporte a alguma constraint nativa: mantém o áudio simples.
+      try {
+        return await navigator.mediaDevices.getUserMedia({
+          audio: true,
+          video,
+        })
+      } catch (fallbackErr) {
+        throw toMediaError(fallbackErr)
+      }
+    }
     throw toMediaError(err)
   }
 }

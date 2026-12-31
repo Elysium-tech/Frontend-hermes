@@ -29,6 +29,11 @@ import {
 } from '@/features/calls/services/call.api'
 import { SpeakingDetector } from '@/features/calls/services/speaking'
 import {
+  createNoiseSuppressionGraph,
+  isNoiseSuppressionSupported,
+  type NoiseSuppressionGraph,
+} from '@/features/calls/services/noise-suppression'
+import {
   playNotificationSound,
   playUiSound,
   unlockUiSounds,
@@ -66,6 +71,16 @@ type CallSignalData =
 
 const JOIN_TIMEOUT_MS = 12_000
 const AUDIO_PREFS_STORAGE_KEY = 'hermes:call:audio-prefs'
+const NOISE_SUPPRESSION_STORAGE_KEY = 'hermes:call:noise-suppression'
+
+function loadNoiseSuppressionPreference(): boolean {
+  if (typeof localStorage === 'undefined') return true
+  try {
+    return localStorage.getItem(NOISE_SUPPRESSION_STORAGE_KEY) !== '0'
+  } catch {
+    return true
+  }
+}
 const DEFAULT_AUDIO_PREFERENCE: CallAudioPreference = {
   micVolume: 1,
   micMuted: false,
@@ -113,7 +128,12 @@ export const useCallStore = defineStore('call', () => {
   const remoteAudioTracks = shallowRef<Record<string, RemoteAudioTracks>>({})
   const audioPreferences = ref<Record<string, CallAudioPreference>>(loadStoredAudioPreferences())
   const localStream = shallowRef<MediaStream | null>(null)
+  // Stream bruto do getUserMedia (mic + câmera), preservado para fallback/reenable do RNNoise.
+  const rawLocalStream = shallowRef<MediaStream | null>(null)
   const screenStream = shallowRef<MediaStream | null>(null)
+  const noiseSuppressionEnabled = ref(loadNoiseSuppressionPreference())
+  const noiseSuppressionSupported = ref(isNoiseSuppressionSupported())
+  const noiseSuppressionActive = ref(false)
   const micOn = ref(true)
   const camOn = ref(false)
   const sharing = ref(false)
@@ -150,6 +170,8 @@ export const useCallStore = defineStore('call', () => {
   const detector = new SpeakingDetector()
   let unsubscribers: Array<() => void> = []
   let joinTimer: ReturnType<typeof setTimeout> | null = null
+  let noiseGraph: NoiseSuppressionGraph | null = null
+  let noiseGraphRequest = 0
 
   function sendSignal(to: string, type: string, data: unknown) {
     const from = selfId.value
@@ -729,10 +751,94 @@ export const useCallStore = defineStore('call', () => {
     remoteAudioTracks.value = {}
   }
 
+  function persistNoiseSuppressionPreference() {
+    if (typeof localStorage === 'undefined') return
+    try {
+      localStorage.setItem(
+        NOISE_SUPPRESSION_STORAGE_KEY,
+        noiseSuppressionEnabled.value ? '1' : '0',
+      )
+    } catch {
+    }
+  }
+
+  function clearNoiseGraph() {
+    noiseGraphRequest += 1
+    noiseGraph?.destroy()
+    noiseGraph = null
+    noiseSuppressionActive.value = false
+  }
+
+  async function createActiveNoiseGraph(): Promise<NoiseSuppressionGraph | null> {
+    const raw = rawLocalStream.value
+    if (!raw || !noiseSuppressionSupported.value) return null
+    const requestId = ++noiseGraphRequest
+    const graph = await createNoiseSuppressionGraph(raw)
+    // Toggle/desligamento durante o carregamento assíncrono do WASM: descarta.
+    if (requestId !== noiseGraphRequest || !noiseSuppressionEnabled.value) {
+      graph?.destroy()
+      return null
+    }
+    if (!graph) {
+      noiseSuppressionActive.value = false
+      return null
+    }
+    noiseGraph?.destroy()
+    noiseGraph = graph
+    noiseSuppressionActive.value = true
+    return graph
+  }
+
+  async function replaceOutgoingMic(track: MediaStreamTrack | null) {
+    for (const [, entry] of peers.entries()) {
+      try {
+        await entry.micTransceiver.sender.replaceTrack(track)
+      } catch {
+      }
+    }
+  }
+
+  async function setNoiseSuppressionEnabled(enabled: boolean) {
+    if (noiseSuppressionEnabled.value === enabled) return
+    noiseSuppressionEnabled.value = enabled
+    persistNoiseSuppressionPreference()
+    const raw = rawLocalStream.value
+    if (!raw) return
+
+    if (!enabled) {
+      clearNoiseGraph()
+      localStream.value = raw
+      const rawTrack = raw.getAudioTracks()[0] ?? null
+      if (rawTrack) rawTrack.enabled = micOn.value
+      await replaceOutgoingMic(rawTrack)
+      return
+    }
+
+    const graph = await createActiveNoiseGraph()
+    if (!graph) return
+    if (!noiseSuppressionEnabled.value) {
+      clearNoiseGraph()
+      localStream.value = raw
+      return
+    }
+    graph.processedTrack.enabled = micOn.value
+    localStream.value = graph.stream
+    await replaceOutgoingMic(graph.processedTrack)
+  }
+
+  function toggleNoiseSuppression() {
+    void setNoiseSuppressionEnabled(!noiseSuppressionEnabled.value)
+  }
+
   function releaseMedia() {
-    stopStream(localStream.value)
+    clearNoiseGraph()
     stopStream(screenStream.value)
+    if (localStream.value && localStream.value !== rawLocalStream.value) {
+      stopStream(localStream.value)
+    }
+    stopStream(rawLocalStream.value)
     localStream.value = null
+    rawLocalStream.value = null
     screenStream.value = null
     sharing.value = false
   }
@@ -759,10 +865,10 @@ export const useCallStore = defineStore('call', () => {
   async function prepareMedia(): Promise<boolean> {
     mediaError.value = ''
     try {
-      localStream.value = await requestLocalMedia({ audio: true, video: true })
+      rawLocalStream.value = await requestLocalMedia({ audio: true, video: true })
     } catch (videoErr) {
       try {
-        localStream.value = await requestLocalMedia({ audio: true, video: false })
+        rawLocalStream.value = await requestLocalMedia({ audio: true, video: false })
         mediaError.value =
           videoErr instanceof Error
             ? `${videoErr.message} Entrando apenas com áudio.`
@@ -775,8 +881,17 @@ export const useCallStore = defineStore('call', () => {
         return false
       }
     }
-    micOn.value = isTrackEnabled(localStream.value, 'audio')
-    camOn.value = isTrackEnabled(localStream.value, 'video')
+    micOn.value = isTrackEnabled(rawLocalStream.value, 'audio')
+    camOn.value = isTrackEnabled(rawLocalStream.value, 'video')
+    localStream.value = rawLocalStream.value
+    // RNNoise é opcional: se o navegador não suportar ou o WASM falhar, segue com o mic original.
+    if (noiseSuppressionEnabled.value) {
+      const graph = await createActiveNoiseGraph()
+      if (graph) {
+        graph.processedTrack.enabled = micOn.value
+        localStream.value = graph.stream
+      }
+    }
     return true
   }
 
@@ -1000,6 +1115,11 @@ export const useCallStore = defineStore('call', () => {
     screenStream,
     micOn,
     camOn,
+    noiseSuppressionEnabled,
+    noiseSuppressionSupported,
+    noiseSuppressionActive,
+    setNoiseSuppressionEnabled,
+    toggleNoiseSuppression,
     sharing,
     sharingPeers,
     speaking,
