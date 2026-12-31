@@ -272,9 +272,13 @@ export function useNotifications() {
     }
 
     const androidPlugin = getAndroidNotificationsPlugin()
-    void androidPlugin?.addListener?.('notificationClick', (data) => {
-      navigate(data.url)
-    })
+    if (typeof androidPlugin?.addListener === 'function') {
+      void Promise.resolve(
+        androidPlugin.addListener('notificationClick', (data) => {
+          navigate(data?.url)
+        }),
+      ).catch(() => undefined)
+    }
 
     if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
       navigator.serviceWorker.addEventListener('message', (event: MessageEvent) => {
