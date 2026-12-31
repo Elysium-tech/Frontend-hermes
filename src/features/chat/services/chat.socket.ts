@@ -11,6 +11,7 @@ export const ChatEvents = {
   leave: 'channel:leave',
   send: 'message:send',
   message: 'message:new',
+  notification: 'notification:message',
   typing: 'typing',
   presence: 'presence:update',
 } as const
@@ -41,12 +42,30 @@ export interface PresenceUpdate {
   lastSeenAt: string | null
 }
 
+export interface MessageNotificationPayload {
+  messageId: string
+  channelId: string
+  guildId: string
+  channelName: string
+  guildName: string
+  guildIconUrl: string | null
+  authorId: string
+  authorDisplayName: string
+  authorUsername: string
+  authorAvatarUrl: string | null
+  content: string
+  kind: string
+  url: string
+  createdAt: string
+}
+
 type StatusListener = (s: ChatConnectionStatus) => void
 type MessageListener = (msg: BackendMessage) => void
 type AckListener = (ack: ChatAck) => void
 type ErrorListener = (err: ChatSendError) => void
 type TypingListener = (info: { channelId: string; user: string }) => void
 type PresenceListener = (update: PresenceUpdate) => void
+type MessageNotificationListener = (payload: MessageNotificationPayload) => void
 
 let socket: Socket | null = null
 let status: ChatConnectionStatus = 'disconnected'
@@ -56,6 +75,7 @@ const ackListeners = new Set<AckListener>()
 const errorListeners = new Set<ErrorListener>()
 const typingListeners = new Set<TypingListener>()
 const presenceListeners = new Set<PresenceListener>()
+const messageNotificationListeners = new Set<MessageNotificationListener>()
 
 function resolveUrl(): string {
   const env = import.meta.env as Record<string, string | undefined>
@@ -105,6 +125,11 @@ export function onChatTyping(cb: TypingListener): () => void {
 export function onChatPresence(cb: PresenceListener): () => void {
   presenceListeners.add(cb)
   return () => presenceListeners.delete(cb)
+}
+
+export function onMessageNotification(cb: MessageNotificationListener): () => void {
+  messageNotificationListeners.add(cb)
+  return () => messageNotificationListeners.delete(cb)
 }
 
 export interface GuildUpdatedPayload {
@@ -160,6 +185,9 @@ function bindSocket(s: Socket) {
   })
   s.on(ChatEvents.presence, (update: PresenceUpdate) => {
     presenceListeners.forEach((cb) => cb(update))
+  })
+  s.on(ChatEvents.notification, (payload: MessageNotificationPayload) => {
+    messageNotificationListeners.forEach((cb) => cb(payload))
   })
   s.on('guild:updated', (p: GuildUpdatedPayload) => {
     guildUpdatedListeners.forEach((cb) => cb(p))
