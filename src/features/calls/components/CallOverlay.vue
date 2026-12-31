@@ -471,15 +471,15 @@ onBeforeUnmount(() => {
           </h1>
         </div>
       </div>
-      <div class="flex shrink-0 items-center gap-1.5">
+      <div class="flex shrink-0 items-center" :class="isDock ? 'gap-1' : 'gap-1.5'">
         <span
           v-if="call.phase === 'active'"
-          class="rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-semibold tabular-nums"
+          class="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-semibold tabular-nums"
         >
           {{ elapsed }}
         </span>
         <span
-          class="rounded-full px-2 py-0.5 text-[11px] font-semibold"
+          class="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold"
           :class="
             call.phase === 'active'
               ? 'bg-emerald-500/15 text-emerald-300'
@@ -487,15 +487,23 @@ onBeforeUnmount(() => {
           "
           aria-live="polite"
         >
-          {{ phaseLabel }}
-          <template v-if="call.phase === 'active'">
-            · {{ participantCount }} {{ participantCount === 1 ? 'pessoa' : 'pessoas' }}
+          <template v-if="isDock">
+            <template v-if="call.phase === 'active'">
+              {{ participantCount }} {{ participantCount === 1 ? 'pessoa' : 'pessoas' }}
+            </template>
+            <template v-else>{{ phaseLabel }}</template>
+          </template>
+          <template v-else>
+            {{ phaseLabel }}
+            <template v-if="call.phase === 'active'">
+              · {{ participantCount }} {{ participantCount === 1 ? 'pessoa' : 'pessoas' }}
+            </template>
           </template>
         </span>
         <button
           v-if="call.phase === 'active' && canUsePip"
           type="button"
-          class="focus-brand flex h-8 w-8 items-center justify-center rounded-lg text-neutral-300 transition hover:bg-white/10 hover:text-white"
+          class="focus-brand flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-neutral-300 transition hover:bg-white/10 hover:text-white"
           :class="isPipOpen && 'bg-white/10 text-emerald-300'"
           :aria-label="isPipOpen ? 'Fechar miniplayer' : 'Abrir miniplayer sobreposto'"
           :aria-pressed="isPipOpen"
@@ -507,7 +515,7 @@ onBeforeUnmount(() => {
         <button
           v-if="call.phase === 'active'"
           type="button"
-          class="focus-brand flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg transition-all duration-200 ease-out hover:scale-105 hover:bg-white/10 hover:text-white active:scale-90"
+          class="focus-brand flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg transition-all duration-200 ease-out hover:scale-105 hover:bg-white/10 hover:text-white active:scale-90"
           :class="soundsOn ? 'text-neutral-300' : 'text-neutral-500'"
           :aria-label="soundsOn ? 'Desativar sons da chamada' : 'Ativar sons da chamada'"
           :aria-pressed="soundsOn"
@@ -522,7 +530,7 @@ onBeforeUnmount(() => {
         <span v-if="call.phase === 'active'" class="relative inline-flex">
           <button
             type="button"
-            class="focus-brand flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-neutral-300 transition-all duration-200 ease-out hover:scale-105 hover:bg-white/10 hover:text-white active:scale-90"
+            class="focus-brand flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-neutral-300 transition-all duration-200 ease-out hover:scale-105 hover:bg-white/10 hover:text-white active:scale-90"
             :class="chatVisible && 'bg-white/10 text-white shadow-[0_0_14px_-4px_rgba(255,255,255,0.45)]'"
             :aria-label="
               chatVisible
@@ -548,7 +556,7 @@ onBeforeUnmount(() => {
         <button
           v-if="isDock"
           type="button"
-          class="focus-brand flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-neutral-300 transition-all duration-200 ease-out hover:scale-105 hover:bg-white/10 hover:text-white active:scale-90"
+          class="focus-brand flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-neutral-300 transition-all duration-200 ease-out hover:scale-105 hover:bg-white/10 hover:text-white active:scale-90"
           aria-label="Expandir chamada"
           v-tooltip="'Expandir chamada'"
           @click="emit('expand')"
@@ -558,7 +566,7 @@ onBeforeUnmount(() => {
         <button
           v-if="isDock && call.phase === 'active'"
           type="button"
-          class="focus-brand flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-neutral-300 transition-all duration-200 ease-out hover:scale-105 hover:bg-white/10 hover:text-white active:scale-90"
+          class="focus-brand flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-neutral-300 transition-all duration-200 ease-out hover:scale-105 hover:bg-white/10 hover:text-white active:scale-90"
           :aria-label="collapsed ? 'Expandir painel' : 'Recolher painel'"
           :aria-expanded="!collapsed"
           v-tooltip="collapsed ? 'Expandir painel' : 'Recolher painel'"
