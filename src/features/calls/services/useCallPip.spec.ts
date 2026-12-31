@@ -105,4 +105,38 @@ describe('useCallPip', () => {
     videoListeners.get('leavepictureinpicture')?.()
     expect(pip.isPipOpen.value).toBe(false)
   })
+
+  it('abre janela flutuante hermes-pip quando rodando no Electron desktop', async () => {
+    const mainDoc = createFakeDocument()
+    const pipDoc = createFakeDocument()
+    const winListeners = new Map<string, () => void>()
+    const fakePipWindow = {
+      document: pipDoc,
+      close: vi.fn(),
+      addEventListener: vi.fn((event: string, cb: () => void) => {
+        winListeners.set(event, cb)
+      }),
+    }
+    const openSpy = vi.fn().mockReturnValue(fakePipWindow)
+
+    vi.stubGlobal('document', mainDoc)
+    vi.stubGlobal('getComputedStyle', () => ({ fontFamily: 'sans-serif' }))
+    vi.stubGlobal('window', {
+      hermesDesktop: { isElectron: true },
+      open: openSpy,
+    })
+
+    const pip = useCallPip()
+    expect(pip.canUsePip.value).toBe(true)
+
+    const opened = await pip.togglePip()
+    expect(opened).toBe(true)
+    expect(openSpy).toHaveBeenCalledWith('', 'hermes-pip', 'width=420,height=260')
+    expect(pip.isPipOpen.value).toBe(true)
+    expect(pip.pipContainer.value).not.toBeNull()
+
+    winListeners.get('beforeunload')?.()
+    expect(pip.isPipOpen.value).toBe(false)
+    expect(pip.pipContainer.value).toBeNull()
+  })
 })
