@@ -63,17 +63,11 @@ const noisePanelOpen = ref(false)
 const noisePanelRef = ref<HTMLElement | null>(null)
 const soundsOn = computed(() => uiSoundsEnabled.value)
 
-const noiseSuppressionLabel = computed(() => {
-  if (!call.noiseSuppressionSupported) {
-    return 'Redução de ruído indisponível neste navegador'
-  }
-  const state = !call.noiseSuppressionEnabled
-    ? 'desativada'
-    : call.noiseSuppressionActive
-      ? 'ativa (RNNoise)'
-      : 'ligada — usando supressão nativa'
-  return `Redução de ruído ${state} — abrir configurações`
-})
+const noiseSuppressionLabel = computed(() =>
+  call.noiseSuppressionSupported
+    ? 'Configurar redução de ruído'
+    : 'Redução de ruído indisponível',
+)
 
 const noisePresets: Array<{
   id: NoiseSuppressionPreset
