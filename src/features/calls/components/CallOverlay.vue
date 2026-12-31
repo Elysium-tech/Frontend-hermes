@@ -353,7 +353,7 @@ onBeforeUnmount(() => {
     class="call-surface"
     :class="
       isDock
-        ? 'dark fixed right-4 bottom-4 z-40 flex max-h-[80vh] w-[min(24rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-white/10 bg-neutral-950 text-white shadow-2xl'
+        ? 'dark fixed right-4 bottom-4 z-40 flex max-h-[80vh] w-[min(24rem,calc(100vw-2rem))] flex-col rounded-2xl border border-white/10 bg-neutral-950 text-white shadow-2xl'
         : 'dark fixed inset-0 z-50 flex flex-col bg-neutral-950 text-white'
     "
   >
@@ -938,7 +938,12 @@ onBeforeUnmount(() => {
     <button
       v-if="call.phase === 'active' && !chatVisible && call.callChatNotice"
       type="button"
-      class="focus-brand absolute right-4 bottom-20 z-30 flex max-w-[min(20rem,calc(100vw-2rem))] items-center gap-2 rounded-xl border border-emerald-400/30 bg-neutral-900/95 px-3 py-2 text-left text-white shadow-2xl backdrop-blur transition hover:border-emerald-400/60"
+      class="focus-brand absolute z-30 flex items-center gap-2 rounded-xl border border-emerald-400/30 bg-neutral-900/95 px-3 py-2 text-left text-white shadow-2xl backdrop-blur transition hover:border-emerald-400/60"
+      :class="
+        isDock
+          ? 'right-0 bottom-full mb-2 max-w-[min(20rem,calc(100vw-2rem))]'
+          : 'right-4 bottom-20 max-w-[min(20rem,calc(100vw-2rem))]'
+      "
       aria-label="Abrir chat da chamada com a nova mensagem"
       @click="openChatFromNotice"
     >
