@@ -1,11 +1,28 @@
 // Redução de ruído local (RNNoise via AudioWorklet/WASM).
+// Cadeia: high-pass (remove rumble/grave) -> RNNoise -> noise gate (corta resíduo).
 // Todo o processamento acontece no navegador; nenhum áudio sai do dispositivo.
 // Assets WASM/Worklet são resolvidos pelo Vite (`?url`) e copiados no build.
 
-import { loadRnnoise, RnnoiseWorkletNode } from '@sapphi-red/web-noise-suppressor'
+import {
+  loadRnnoise,
+  NoiseGateWorkletNode,
+  RnnoiseWorkletNode,
+} from '@sapphi-red/web-noise-suppressor'
 import rnnoiseWorkletUrl from '@sapphi-red/web-noise-suppressor/rnnoiseWorklet.js?url'
+import noiseGateWorkletUrl from '@sapphi-red/web-noise-suppressor/noiseGateWorklet.js?url'
 import rnnoiseWasmUrl from '@sapphi-red/web-noise-suppressor/rnnoise.wasm?url'
 import rnnoiseSimdWasmUrl from '@sapphi-red/web-noise-suppressor/rnnoise_simd.wasm?url'
+
+/** Porta/portão pós-RNNoise para eliminar o resíduo que ainda escapa em pausas. */
+export const NOISE_GATE_OPTIONS = {
+  openThreshold: -46,
+  closeThreshold: -58,
+  holdMs: 320,
+  maxChannels: 1,
+} as const
+
+/** Remove rumble de baixa frequência (ventilador, mesa, grave) antes do RNNoise. */
+export const HIGH_PASS_FREQUENCY_HZ = 85
 
 export interface NoiseSuppressionGraph {
   /** Stream com a track de áudio processada (RNNoise) + tracks de vídeo originais. */
@@ -48,7 +65,8 @@ function createAudioContext(): AudioContext {
 }
 
 /**
- * Cria o grafo Web Audio: microfone -> RNNoiseWorkletNode -> MediaStreamDestination.
+ * Cria o grafo Web Audio:
+ * microfone -> high-pass -> RNNoiseWorkletNode -> NoiseGateWorkletNode -> MediaStreamDestination.
  * Retorna null (fallback para o microfone original) se algo não estiver disponível
  * ou falhar — nunca impede o usuário de entrar na chamada.
  */
@@ -60,13 +78,17 @@ export async function createNoiseSuppressionGraph(
 
   let context: AudioContext | null = null
   let source: MediaStreamAudioSourceNode | null = null
+  let highPass: BiquadFilterNode | null = null
   let node: RnnoiseWorkletNode | null = null
+  let gate: NoiseGateWorkletNode | null = null
   let destination: MediaStreamAudioDestinationNode | null = null
 
-  const cleanup = () => {
+  const disconnectAll = () => {
     try {
       source?.disconnect()
+      highPass?.disconnect()
       node?.disconnect()
+      gate?.disconnect()
       destination?.disconnect()
     } catch {
       // Grafo parcialmente construído: ignora erros de desconexão.
@@ -78,6 +100,10 @@ export async function createNoiseSuppressionGraph(
         // Worklet já pode ter sido encerrado.
       }
     }
+  }
+
+  const cleanup = () => {
+    disconnectAll()
     if (context) {
       void context.close().catch(() => undefined)
     }
@@ -92,14 +118,22 @@ export async function createNoiseSuppressionGraph(
     const [wasmBinary] = await Promise.all([
       loadRnnoise({ url: rnnoiseWasmUrl, simdUrl: rnnoiseSimdWasmUrl }),
       context.audioWorklet.addModule(rnnoiseWorkletUrl),
+      context.audioWorklet.addModule(noiseGateWorkletUrl),
     ])
 
     source = context.createMediaStreamSource(new MediaStream([rawTrack]))
+    highPass = context.createBiquadFilter()
+    highPass.type = 'highpass'
+    highPass.frequency.value = HIGH_PASS_FREQUENCY_HZ
+    highPass.Q.value = 0.7
     node = new RnnoiseWorkletNode(context, { maxChannels: 1, wasmBinary })
+    gate = new NoiseGateWorkletNode(context, { ...NOISE_GATE_OPTIONS })
     destination = context.createMediaStreamDestination()
 
-    source.connect(node)
-    node.connect(destination)
+    source.connect(highPass)
+    highPass.connect(node)
+    node.connect(gate)
+    gate.connect(destination)
 
     const processedTrack = destination.stream.getAudioTracks()[0]
     if (!processedTrack) {
@@ -115,18 +149,7 @@ export async function createNoiseSuppressionGraph(
       stream,
       processedTrack,
       destroy() {
-        try {
-          source?.disconnect()
-          node?.disconnect()
-          destination?.disconnect()
-        } catch {
-          // Ignora desconexões repetidas.
-        }
-        try {
-          node?.destroy()
-        } catch {
-          // Worklet já encerrado.
-        }
+        disconnectAll()
         processedTrack.stop()
         void activeContext.close().catch(() => undefined)
       },

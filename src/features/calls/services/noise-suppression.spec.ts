@@ -9,6 +9,12 @@ const mocks = vi.hoisted(() => ({
     context: unknown
     options: unknown
   }>,
+  gateInstances: [] as Array<{
+    connect: ReturnType<typeof vi.fn>
+    disconnect: ReturnType<typeof vi.fn>
+    context: unknown
+    options: unknown
+  }>,
 }))
 
 vi.mock('@sapphi-red/web-noise-suppressor', () => {
@@ -25,12 +31,26 @@ vi.mock('@sapphi-red/web-noise-suppressor', () => {
       mocks.workletInstances.push(this)
     }
   }
-  return { loadRnnoise: mocks.loadRnnoise, RnnoiseWorkletNode }
+  class NoiseGateWorkletNode {
+    connect = vi.fn()
+    disconnect = vi.fn()
+    context: unknown
+    options: unknown
+
+    constructor(context: unknown, options: unknown) {
+      this.context = context
+      this.options = options
+      mocks.gateInstances.push(this)
+    }
+  }
+  return { loadRnnoise: mocks.loadRnnoise, RnnoiseWorkletNode, NoiseGateWorkletNode }
 })
 
 import {
   createNoiseSuppressionGraph,
+  HIGH_PASS_FREQUENCY_HZ,
   isNoiseSuppressionSupported,
+  NOISE_GATE_OPTIONS,
 } from './noise-suppression'
 
 class FakeTrack {
@@ -71,6 +91,7 @@ class FakeMediaStream {
 
 function createFakeContext() {
   const source = { connect: vi.fn(), disconnect: vi.fn() }
+  const highPass = { connect: vi.fn(), disconnect: vi.fn(), type: '', frequency: { value: 0 }, Q: { value: 0 } }
   const processedTrack = new FakeTrack('audio', 'processed')
   const destination = {
     stream: new FakeMediaStream([processedTrack]),
@@ -83,8 +104,9 @@ function createFakeContext() {
     close: vi.fn().mockResolvedValue(undefined),
     createMediaStreamSource: vi.fn(() => source),
     createMediaStreamDestination: vi.fn(() => destination),
+    createBiquadFilter: vi.fn(() => highPass),
   }
-  return { context, source, destination, processedTrack }
+  return { context, source, highPass, destination, processedTrack }
 }
 
 describe('noise-suppression', () => {
@@ -93,6 +115,7 @@ describe('noise-suppression', () => {
   beforeEach(() => {
     mocks.loadRnnoise.mockReset().mockResolvedValue(new ArrayBuffer(8))
     mocks.workletInstances.length = 0
+    mocks.gateInstances.length = 0
     currentContext = createFakeContext()
 
     const FakeAudioContext = vi.fn(function FakeAudioContext() {
@@ -129,14 +152,21 @@ describe('noise-suppression', () => {
     expect(graph!.stream.getAudioTracks()).toHaveLength(1)
     expect(graph!.stream.getVideoTracks()).toHaveLength(1)
     expect(mocks.loadRnnoise).toHaveBeenCalledTimes(1)
-    expect(currentContext.context.audioWorklet.addModule).toHaveBeenCalledTimes(1)
-    expect(currentContext.source.connect).toHaveBeenCalledWith(mocks.workletInstances[0])
-    expect(mocks.workletInstances[0].connect).toHaveBeenCalledWith(currentContext.destination)
+    expect(currentContext.context.audioWorklet.addModule).toHaveBeenCalledTimes(2)
+    expect(currentContext.context.createBiquadFilter).toHaveBeenCalledTimes(1)
+    expect(currentContext.highPass.type).toBe('highpass')
+    expect(currentContext.highPass.frequency.value).toBe(HIGH_PASS_FREQUENCY_HZ)
+    expect(currentContext.source.connect).toHaveBeenCalledWith(currentContext.highPass)
+    expect(currentContext.highPass.connect).toHaveBeenCalledWith(mocks.workletInstances[0])
+    expect(mocks.workletInstances[0].connect).toHaveBeenCalledWith(mocks.gateInstances[0])
+    expect(mocks.gateInstances[0].connect).toHaveBeenCalledWith(currentContext.destination)
     expect(mocks.workletInstances[0].options).toMatchObject({ maxChannels: 1 })
+    expect(mocks.gateInstances[0].options).toEqual(NOISE_GATE_OPTIONS)
     expect(graph!.processedTrack.enabled).toBe(true)
 
     graph!.destroy()
     expect(mocks.workletInstances[0].destroy).toHaveBeenCalledTimes(1)
+    expect(mocks.gateInstances[0].disconnect).toHaveBeenCalledTimes(1)
     expect(currentContext.processedTrack.stopped).toBe(true)
     expect(currentContext.context.close).toHaveBeenCalledTimes(1)
     // A track original do microfone não é parada pelo grafo.
