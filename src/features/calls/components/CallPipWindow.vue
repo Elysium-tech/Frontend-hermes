@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import {
   Eye,
   EyeOff,
@@ -23,11 +23,13 @@ const props = withDefaults(
     cameraStream?: MediaStream | null
     presenterName: string
     presenterColor: string
+    presenterAvatar?: string | null
     isScreenShare: boolean
     isSelf: boolean
     isSelfPresenting?: boolean
+    hideControls?: boolean
   }>(),
-  { isSelfPresenting: false },
+  { presenterAvatar: null, isSelfPresenting: false, hideControls: false },
 )
 
 const emit = defineEmits<{
@@ -38,6 +40,47 @@ const emit = defineEmits<{
 
 const call = useCallStore()
 const showFaceCam = ref(false)
+const trackTick = ref(0)
+
+function hasLiveVideoTrack(stream?: MediaStream | null): boolean {
+  if (!stream) return false
+  return stream
+    .getVideoTracks()
+    .some((track) => track.readyState === 'live' && track.enabled && !track.muted)
+}
+
+let cleanupTrackListeners: (() => void) | null = null
+
+watch(
+  () => props.primaryStream,
+  (stream) => {
+    cleanupTrackListeners?.()
+    cleanupTrackListeners = null
+    if (!stream) return
+    const bump = () => {
+      trackTick.value += 1
+    }
+    const tracks = stream.getVideoTracks()
+    for (const track of tracks) {
+      track.addEventListener('mute', bump)
+      track.addEventListener('unmute', bump)
+      track.addEventListener('ended', bump)
+    }
+    cleanupTrackListeners = () => {
+      for (const track of tracks) {
+        track.removeEventListener('mute', bump)
+        track.removeEventListener('unmute', bump)
+        track.removeEventListener('ended', bump)
+      }
+    }
+  },
+  { immediate: true },
+)
+
+onBeforeUnmount(() => {
+  cleanupTrackListeners?.()
+  cleanupTrackListeners = null
+})
 
 const isSelfPresentingAlone = computed(() => props.isSelfPresenting && props.isSelf)
 
@@ -47,10 +90,11 @@ const hasCameraOverlay = computed(() => {
 })
 
 const hasMainVideo = computed(() => {
+  void trackTick.value
   if (isSelfPresentingAlone.value || !props.primaryStream) return false
-  if (props.isScreenShare) return props.primaryStream.getVideoTracks().length > 0
-  if (props.isSelf) return call.hasLocalCamera
-  return props.primaryStream.getVideoTracks().length > 0
+  if (props.isScreenShare) return hasLiveVideoTrack(props.primaryStream)
+  if (props.isSelf) return call.hasLocalCamera && hasLiveVideoTrack(props.primaryStream)
+  return hasLiveVideoTrack(props.primaryStream)
 })
 </script>
 
@@ -84,29 +128,39 @@ const hasMainVideo = computed(() => {
 
     <div v-else class="relative flex h-full w-full items-center justify-center bg-black">
       <StreamVideo
-        v-if="primaryStream"
+        v-if="hasMainVideo && primaryStream"
         :stream="primaryStream"
         muted
         class="h-full w-full"
         :class="[
           isScreenShare ? 'object-contain' : 'object-cover',
           !isScreenShare && isSelf && '-scale-x-100',
-          !hasMainVideo && 'opacity-0',
         ]"
       />
       <div
         v-if="!hasMainVideo"
-        class="absolute inset-0 flex flex-col items-center justify-center gap-2 px-3 pb-10"
+        class="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-neutral-900 px-3"
+        :class="!hideControls && 'pb-10'"
       >
         <Avatar
+          :src="presenterAvatar ?? undefined"
           :fallback="presenterName.slice(0, 2).toUpperCase()"
-          class="h-11 w-11 text-sm @[300px]:h-14 @[300px]:w-14 @[300px]:text-base"
+          class="h-14 w-14 text-base"
         />
         <span
           class="max-w-full truncate text-xs font-semibold"
           :style="{ color: presenterColor }"
         >
           {{ presenterName }}
+        </span>
+        <span class="max-w-full truncate text-[11px] text-neutral-400">
+          {{
+            isSelf
+              ? call.micOn
+                ? 'Em chamada'
+                : 'Microfone desativado'
+              : `#${channelName || 'chamada'}`
+          }}
         </span>
       </div>
 
@@ -119,6 +173,7 @@ const hasMainVideo = computed(() => {
     </div>
 
     <header
+      v-if="!hideControls"
       class="pip-chrome pip-chrome-top pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-2 bg-gradient-to-b from-black/75 via-black/35 to-transparent px-2.5 py-2"
     >
       <div class="flex min-w-0 items-center gap-1.5">
@@ -183,6 +238,7 @@ const hasMainVideo = computed(() => {
     </header>
 
     <footer
+      v-if="!hideControls"
       class="pip-chrome pip-chrome-bottom absolute bottom-2.5 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-neutral-950/85 px-2 py-1.5 shadow-xl ring-1 ring-white/15 backdrop-blur-md"
     >
       <button

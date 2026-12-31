@@ -16,11 +16,12 @@ vi.mock('@/features/calls/state/useCallStore', () => ({
   }),
 }))
 
-import { useNativeCallNotification } from './useNativeCallNotification'
+import { isNativePip, useNativeCallNotification } from './useNativeCallNotification'
 
 describe('useNativeCallNotification', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    isNativePip.value = false
     vi.stubGlobal('window', {})
   })
 
@@ -29,7 +30,7 @@ describe('useNativeCallNotification', () => {
   })
 
   it('lida com addListener síncrono do Capacitor Android sem quebrar o setup', async () => {
-    let registeredCb: ((data: { action?: string }) => void) | undefined
+    const listeners: Record<string, (data: { action?: string; inPip?: boolean }) => void> = {}
     const removeMock = vi.fn(async () => undefined)
     const enterPipMock = vi.fn(async () => undefined)
 
@@ -38,8 +39,11 @@ describe('useNativeCallNotification', () => {
       Plugins: {
         HermesNotifications: {
           // Simula o native-bridge.js do Capacitor que retorna { remove } síncrono (não Promise).
-          addListener: (_eventName: string, cb: (data: { action?: string }) => void) => {
-            registeredCb = cb
+          addListener: (
+            eventName: string,
+            cb: (data: { action?: string; inPip?: boolean }) => void,
+          ) => {
+            listeners[eventName] = cb
             return { remove: removeMock }
           },
           enterPictureInPicture: enterPipMock,
@@ -58,11 +62,16 @@ describe('useNativeCallNotification', () => {
     ).not.toThrow()
 
     await Promise.resolve()
-    expect(registeredCb).toBeTypeOf('function')
-    const trigger = registeredCb!
-    trigger({ action: 'toggle_mic' })
-    trigger({ action: 'hangup' })
-    trigger({ action: 'enter_pip' })
+    expect(listeners.callAction).toBeTypeOf('function')
+    expect(listeners.pipModeChanged).toBeTypeOf('function')
+
+    listeners.callAction({ action: 'toggle_mic' })
+    listeners.callAction({ action: 'hangup' })
+    listeners.callAction({ action: 'enter_pip' })
+    listeners.pipModeChanged({ inPip: true })
+    expect(isNativePip.value).toBe(true)
+    listeners.pipModeChanged({ inPip: false })
+    expect(isNativePip.value).toBe(false)
 
     expect(toggleMicMock).toHaveBeenCalledTimes(1)
     expect(endMock).toHaveBeenCalledTimes(1)

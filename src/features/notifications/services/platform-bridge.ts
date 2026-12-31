@@ -24,8 +24,8 @@ export interface HermesNotificationsPlugin {
   stopCallForeground?: () => Promise<void>
   enterPictureInPicture?: () => Promise<void>
   addListener?: (
-    eventName: 'callAction' | 'notificationClick',
-    listenerFunc: (data: { action?: string; url?: string }) => void,
+    eventName: 'callAction' | 'notificationClick' | 'pipModeChanged',
+    listenerFunc: (data: { action?: string; url?: string; inPip?: boolean }) => void,
   ) => Promise<{ remove: () => Promise<void> }> | { remove: () => Promise<void> }
 }
 
