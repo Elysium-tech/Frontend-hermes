@@ -29,6 +29,14 @@ import {
 } from '@/features/calls/services/call.api'
 import { SpeakingDetector } from '@/features/calls/services/speaking'
 import {
+  createNoiseSuppressionGraph,
+  DEFAULT_NOISE_SUPPRESSION_PRESET,
+  isNoiseSuppressionSupported,
+  NOISE_SUPPRESSION_PRESETS,
+  type NoiseSuppressionGraph,
+  type NoiseSuppressionPreset,
+} from '@/features/calls/services/noise-suppression'
+import {
   playNotificationSound,
   playUiSound,
   unlockUiSounds,
@@ -54,9 +62,9 @@ interface PeerEntry {
   pc: RTCPeerConnection
   pendingIce: RTCIceCandidateInit[]
   remoteReady: boolean
-  micTransceiver: RTCRtpTransceiver
-  videoTransceiver: RTCRtpTransceiver
-  screenAudioTransceiver: RTCRtpTransceiver
+  micTransceiver: RTCRtpTransceiver | null
+  videoTransceiver: RTCRtpTransceiver | null
+  screenAudioTransceiver: RTCRtpTransceiver | null
 }
 
 type CallSignalData =
@@ -66,6 +74,29 @@ type CallSignalData =
 
 const JOIN_TIMEOUT_MS = 12_000
 const AUDIO_PREFS_STORAGE_KEY = 'hermes:call:audio-prefs'
+const NOISE_SUPPRESSION_STORAGE_KEY = 'hermes:call:noise-suppression'
+const NOISE_PRESET_STORAGE_KEY = 'hermes:call:noise-suppression-preset'
+
+function loadNoiseSuppressionPreference(): boolean {
+  if (typeof localStorage === 'undefined') return true
+  try {
+    return localStorage.getItem(NOISE_SUPPRESSION_STORAGE_KEY) !== '0'
+  } catch {
+    return true
+  }
+}
+
+function loadNoiseSuppressionPreset(): NoiseSuppressionPreset {
+  if (typeof localStorage === 'undefined') return DEFAULT_NOISE_SUPPRESSION_PRESET
+  try {
+    const stored = localStorage.getItem(NOISE_PRESET_STORAGE_KEY)
+    if (stored && stored in NOISE_SUPPRESSION_PRESETS) {
+      return stored as NoiseSuppressionPreset
+    }
+  } catch {
+  }
+  return DEFAULT_NOISE_SUPPRESSION_PRESET
+}
 const DEFAULT_AUDIO_PREFERENCE: CallAudioPreference = {
   micVolume: 1,
   micMuted: false,
@@ -113,7 +144,13 @@ export const useCallStore = defineStore('call', () => {
   const remoteAudioTracks = shallowRef<Record<string, RemoteAudioTracks>>({})
   const audioPreferences = ref<Record<string, CallAudioPreference>>(loadStoredAudioPreferences())
   const localStream = shallowRef<MediaStream | null>(null)
+  // Stream bruto do getUserMedia (mic + câmera), preservado para fallback/reenable do RNNoise.
+  const rawLocalStream = shallowRef<MediaStream | null>(null)
   const screenStream = shallowRef<MediaStream | null>(null)
+  const noiseSuppressionEnabled = ref(loadNoiseSuppressionPreference())
+  const noiseSuppressionPreset = ref<NoiseSuppressionPreset>(loadNoiseSuppressionPreset())
+  const noiseSuppressionSupported = ref(isNoiseSuppressionSupported())
+  const noiseSuppressionActive = ref(false)
   const micOn = ref(true)
   const camOn = ref(false)
   const sharing = ref(false)
@@ -150,6 +187,9 @@ export const useCallStore = defineStore('call', () => {
   const detector = new SpeakingDetector()
   let unsubscribers: Array<() => void> = []
   let joinTimer: ReturnType<typeof setTimeout> | null = null
+  let noiseGraph: NoiseSuppressionGraph | null = null
+  let noiseGraphRequest = 0
+  let camTogglePending = false
 
   function sendSignal(to: string, type: string, data: unknown) {
     const from = selfId.value
@@ -512,33 +552,24 @@ export const useCallStore = defineStore('call', () => {
     })
   }
 
-  function ensurePeer(userId: string): PeerEntry {
-    const existing = peers.get(userId)
-    if (existing) return existing
-
-    const pc = createPeerConnection(iceServers.value)
+  function currentMediaTracks() {
     const stream = localStream.value
-    const micTrack = stream?.getAudioTracks()[0] ?? null
-    const videoTrack = stream?.getVideoTracks()[0] ?? null
-    const screenAudioTrack = screenStream.value?.getAudioTracks()[0] ?? null
+    return {
+      micTrack: stream?.getAudioTracks()[0] ?? null,
+      videoTrack: stream?.getVideoTracks()[0] ?? null,
+      screenAudioTrack: screenStream.value?.getAudioTracks()[0] ?? null,
+    }
+  }
 
-    const micTransceiver = pc.addTransceiver(micTrack ?? 'audio', {
-      direction: 'sendrecv',
-    })
-    const videoTransceiver = pc.addTransceiver(videoTrack ?? 'video', {
-      direction: 'sendrecv',
-    })
-    const screenAudioTransceiver = pc.addTransceiver(screenAudioTrack ?? 'audio', {
-      direction: 'sendrecv',
-    })
-
+  function createBarePeer(userId: string): PeerEntry {
+    const pc = createPeerConnection(iceServers.value)
     const entry: PeerEntry = {
       pc,
       pendingIce: [],
       remoteReady: false,
-      micTransceiver,
-      videoTransceiver,
-      screenAudioTransceiver,
+      micTransceiver: null,
+      videoTransceiver: null,
+      screenAudioTransceiver: null,
     }
     peers.set(userId, entry)
 
@@ -559,6 +590,70 @@ export const useCallStore = defineStore('call', () => {
     return entry
   }
 
+  function ensureTransceivers(entry: PeerEntry): PeerEntry {
+    if (entry.micTransceiver && entry.videoTransceiver && entry.screenAudioTransceiver) {
+      return entry
+    }
+    const { micTrack, videoTrack, screenAudioTrack } = currentMediaTracks()
+    if (!entry.micTransceiver) {
+      entry.micTransceiver = entry.pc.addTransceiver(micTrack ?? 'audio', {
+        direction: 'sendrecv',
+      })
+    }
+    if (!entry.videoTransceiver) {
+      entry.videoTransceiver = entry.pc.addTransceiver(videoTrack ?? 'video', {
+        direction: 'sendrecv',
+      })
+    }
+    if (!entry.screenAudioTransceiver) {
+      entry.screenAudioTransceiver = entry.pc.addTransceiver(screenAudioTrack ?? 'audio', {
+        direction: 'sendrecv',
+      })
+    }
+    return entry
+  }
+
+  function ensurePeer(userId: string): PeerEntry {
+    const existing = peers.get(userId)
+    if (existing) return ensureTransceivers(existing)
+    return ensureTransceivers(createBarePeer(userId))
+  }
+
+  /**
+   * No lado que recebe a oferta, os transceivers nascem do SDP remoto como
+   * `recvonly`. Precisamos anexar nossas tracks locais e mudar para `sendrecv`
+   * antes do createAnswer — senão a resposta sai recvonly e o áudio/vídeo
+   * dessa ponta nunca é enviado ao outro participante.
+   */
+  async function attachLocalTracksToRemoteOffer(entry: PeerEntry) {
+    const active = entry.pc
+      .getTransceivers()
+      .filter((transceiver) => transceiver.mid !== null)
+    const audioTransceivers = active.filter(
+      (transceiver) => transceiver.receiver.track?.kind === 'audio',
+    )
+    const videoTransceiver =
+      active.find((transceiver) => transceiver.receiver.track?.kind === 'video') ?? null
+    const { micTrack, videoTrack, screenAudioTrack } = currentMediaTracks()
+
+    const bind = async (
+      transceiver: RTCRtpTransceiver | null,
+      track: MediaStreamTrack | null,
+    ) => {
+      if (!transceiver) return null
+      try {
+        await transceiver.sender.replaceTrack(track)
+      } catch {
+      }
+      transceiver.direction = 'sendrecv'
+      return transceiver
+    }
+
+    entry.micTransceiver = await bind(audioTransceivers[0] ?? null, micTrack)
+    entry.videoTransceiver = await bind(videoTransceiver, videoTrack)
+    entry.screenAudioTransceiver = await bind(audioTransceivers[1] ?? null, screenAudioTrack)
+  }
+
   async function createOffer(userId: string) {
     const entry = ensurePeer(userId)
     if (entry.pc.signalingState !== 'stable') return
@@ -574,7 +669,7 @@ export const useCallStore = defineStore('call', () => {
   async function handleOffer(from: string, data: unknown) {
     const description = data as RTCSessionDescriptionInit | null
     if (!description?.sdp) return
-    const entry = ensurePeer(from)
+    const entry = peers.get(from) ?? createBarePeer(from)
     const pc = entry.pc
     try {
       if (pc.signalingState === 'have-local-offer') {
@@ -585,6 +680,7 @@ export const useCallStore = defineStore('call', () => {
         return
       }
       await pc.setRemoteDescription(description)
+      await attachLocalTracksToRemoteOffer(entry)
       entry.remoteReady = true
       flushPendingIce(entry)
       syncRemoteTracks(from, entry)
@@ -614,7 +710,8 @@ export const useCallStore = defineStore('call', () => {
   async function handleIce(from: string, data: unknown) {
     const candidate = data as RTCIceCandidateInit | null
     if (!candidate?.candidate) return
-    const entry = ensurePeer(from)
+    // Antes da oferta/answer não criamos transceivers: só o PC para bufferizar os candidatos.
+    const entry = peers.get(from) ?? createBarePeer(from)
     if (!entry.remoteReady) {
       entry.pendingIce.push(candidate)
       return
@@ -628,7 +725,8 @@ export const useCallStore = defineStore('call', () => {
 
   function handleAnnounce(from: string, data: CallSignalData) {
     addParticipant(from)
-    ensurePeer(from)
+    // Só quem inicia a oferta cria transceivers locais; o outro lado aguarda o offer
+    // para evitar transceivers órfãos e uma resposta recvonly (sem enviar áudio/vídeo).
     if (typeof data?.sharing === 'boolean') {
       setPeerSharing(from, data.sharing)
       if (data.sharing) setPeerPresentationAudio(from, Boolean(data.hasAudio))
@@ -729,10 +827,124 @@ export const useCallStore = defineStore('call', () => {
     remoteAudioTracks.value = {}
   }
 
+  function persistNoiseSuppressionPreference() {
+    if (typeof localStorage === 'undefined') return
+    try {
+      localStorage.setItem(
+        NOISE_SUPPRESSION_STORAGE_KEY,
+        noiseSuppressionEnabled.value ? '1' : '0',
+      )
+    } catch {
+    }
+  }
+
+  function persistNoiseSuppressionPreset() {
+    if (typeof localStorage === 'undefined') return
+    try {
+      localStorage.setItem(NOISE_PRESET_STORAGE_KEY, noiseSuppressionPreset.value)
+    } catch {
+    }
+  }
+
+  function clearNoiseGraph() {
+    noiseGraphRequest += 1
+    noiseGraph?.destroy()
+    noiseGraph = null
+    noiseSuppressionActive.value = false
+  }
+
+  async function createActiveNoiseGraph(): Promise<NoiseSuppressionGraph | null> {
+    const raw = rawLocalStream.value
+    if (!raw || !noiseSuppressionSupported.value) return null
+    const requestId = ++noiseGraphRequest
+    const graph = await createNoiseSuppressionGraph(
+      raw,
+      NOISE_SUPPRESSION_PRESETS[noiseSuppressionPreset.value],
+    )
+    // Toggle/desligamento durante o carregamento assíncrono do WASM: descarta.
+    if (requestId !== noiseGraphRequest || !noiseSuppressionEnabled.value) {
+      graph?.destroy()
+      return null
+    }
+    if (!graph) {
+      noiseSuppressionActive.value = Boolean(noiseGraph)
+      return null
+    }
+    noiseGraph?.destroy()
+    noiseGraph = graph
+    noiseSuppressionActive.value = true
+    return graph
+  }
+
+  async function replaceOutgoingMic(track: MediaStreamTrack | null) {
+    for (const [, entry] of peers.entries()) {
+      const sender = entry.micTransceiver?.sender
+      if (!sender) continue
+      try {
+        await sender.replaceTrack(track)
+      } catch {
+      }
+    }
+  }
+
+  async function setNoiseSuppressionEnabled(enabled: boolean) {
+    if (noiseSuppressionEnabled.value === enabled) return
+    noiseSuppressionEnabled.value = enabled
+    persistNoiseSuppressionPreference()
+    playUiSound(enabled ? 'noise-suppression-on' : 'noise-suppression-off')
+    const raw = rawLocalStream.value
+    if (!raw) return
+
+    if (!enabled) {
+      clearNoiseGraph()
+      localStream.value = raw
+      const rawTrack = raw.getAudioTracks()[0] ?? null
+      if (rawTrack) rawTrack.enabled = micOn.value
+      await replaceOutgoingMic(rawTrack)
+      return
+    }
+
+    const graph = await createActiveNoiseGraph()
+    if (!graph) return
+    if (!noiseSuppressionEnabled.value) {
+      clearNoiseGraph()
+      localStream.value = raw
+      return
+    }
+    graph.processedTrack.enabled = micOn.value
+    localStream.value = graph.stream
+    await replaceOutgoingMic(graph.processedTrack)
+  }
+
+  function toggleNoiseSuppression() {
+    void setNoiseSuppressionEnabled(!noiseSuppressionEnabled.value)
+  }
+
+  async function setNoiseSuppressionPreset(preset: NoiseSuppressionPreset) {
+    if (!(preset in NOISE_SUPPRESSION_PRESETS) || noiseSuppressionPreset.value === preset) {
+      return
+    }
+    noiseSuppressionPreset.value = preset
+    persistNoiseSuppressionPreset()
+    if (!noiseSuppressionEnabled.value || !noiseSuppressionSupported.value) return
+    const raw = rawLocalStream.value
+    if (!raw) return
+    const graph = await createActiveNoiseGraph()
+    if (!graph || !noiseSuppressionEnabled.value) return
+    graph.processedTrack.enabled = micOn.value
+    localStream.value = graph.stream
+    await replaceOutgoingMic(graph.processedTrack)
+  }
+
   function releaseMedia() {
-    stopStream(localStream.value)
+    clearNoiseGraph()
     stopStream(screenStream.value)
+    if (localStream.value && localStream.value !== rawLocalStream.value) {
+      stopStream(localStream.value)
+    }
+    stopStream(rawLocalStream.value)
     localStream.value = null
+    rawLocalStream.value = null
     screenStream.value = null
     sharing.value = false
   }
@@ -758,25 +970,28 @@ export const useCallStore = defineStore('call', () => {
 
   async function prepareMedia(): Promise<boolean> {
     mediaError.value = ''
+    // Câmera começa desligada: só pedimos o microfone ao entrar; a câmera é
+    // adquirida sob demanda no primeiro toggleCam().
     try {
-      localStream.value = await requestLocalMedia({ audio: true, video: true })
-    } catch (videoErr) {
-      try {
-        localStream.value = await requestLocalMedia({ audio: true, video: false })
-        mediaError.value =
-          videoErr instanceof Error
-            ? `${videoErr.message} Entrando apenas com áudio.`
-            : 'Câmera indisponível — entrando apenas com áudio.'
-      } catch (audioErr) {
-        mediaError.value =
-          audioErr instanceof Error
-            ? audioErr.message
-            : 'Não foi possível acessar microfone/câmera.'
-        return false
+      rawLocalStream.value = await requestLocalMedia({ audio: true, video: false })
+    } catch (audioErr) {
+      mediaError.value =
+        audioErr instanceof Error
+          ? audioErr.message
+          : 'Não foi possível acessar o microfone.'
+      return false
+    }
+    micOn.value = isTrackEnabled(rawLocalStream.value, 'audio')
+    camOn.value = false
+    localStream.value = rawLocalStream.value
+    // RNNoise é opcional: se o navegador não suportar ou o WASM falhar, segue com o mic original.
+    if (noiseSuppressionEnabled.value) {
+      const graph = await createActiveNoiseGraph()
+      if (graph) {
+        graph.processedTrack.enabled = micOn.value
+        localStream.value = graph.stream
       }
     }
-    micOn.value = isTrackEnabled(localStream.value, 'audio')
-    camOn.value = isTrackEnabled(localStream.value, 'video')
     return true
   }
 
@@ -913,17 +1128,52 @@ export const useCallStore = defineStore('call', () => {
     playUiSound(micOn.value ? 'mic-unmute' : 'mic-mute')
   }
 
-  function toggleCam() {
-    if (!localStream.value?.getVideoTracks().length) return
-    camOn.value = !camOn.value
-    setTrackEnabled(localStream.value, 'video', camOn.value)
-    playUiSound(camOn.value ? 'camera-on' : 'camera-off')
+  async function toggleCam() {
+    if (camTogglePending) return
+    const raw = rawLocalStream.value
+    if (!raw) return
+
+    if (camOn.value) {
+      camOn.value = false
+      setTrackEnabled(localStream.value, 'video', false)
+      setTrackEnabled(raw, 'video', false)
+      playUiSound('camera-off')
+      return
+    }
+
+    camTogglePending = true
+    try {
+      let videoTrack = raw.getVideoTracks()[0] ?? null
+      if (!videoTrack) {
+        // Câmera desligada por padrão: adquire o vídeo apenas quando o usuário liga.
+        const camStream = await requestLocalMedia({ audio: false, video: true })
+        videoTrack = camStream.getVideoTracks()[0] ?? null
+        if (!videoTrack) return
+        raw.addTrack(videoTrack)
+        const current = localStream.value ?? raw
+        if (!current.getVideoTracks().some((track) => track.id === videoTrack!.id)) {
+          // Reatribui para disparar os watchers/computed (shallowRef não observa addTrack).
+          localStream.value = new MediaStream([...current.getTracks(), videoTrack])
+        }
+      }
+      videoTrack.enabled = true
+      camOn.value = true
+      await replaceOutgoingVideo(videoTrack)
+      playUiSound('camera-on')
+    } catch (err) {
+      mediaError.value =
+        err instanceof Error ? err.message : 'Não foi possível acessar a câmera.'
+    } finally {
+      camTogglePending = false
+    }
   }
 
   async function replaceOutgoingVideo(track: MediaStreamTrack | null) {
     for (const [, entry] of peers.entries()) {
+      const sender = entry.videoTransceiver?.sender
+      if (!sender) continue
       try {
-        await entry.videoTransceiver.sender.replaceTrack(track)
+        await sender.replaceTrack(track)
       } catch {
       }
     }
@@ -931,8 +1181,10 @@ export const useCallStore = defineStore('call', () => {
 
   async function replaceOutgoingScreenAudio(track: MediaStreamTrack | null) {
     for (const [, entry] of peers.entries()) {
+      const sender = entry.screenAudioTransceiver?.sender
+      if (!sender) continue
       try {
-        await entry.screenAudioTransceiver.sender.replaceTrack(track)
+        await sender.replaceTrack(track)
       } catch {
       }
     }
@@ -1000,6 +1252,13 @@ export const useCallStore = defineStore('call', () => {
     screenStream,
     micOn,
     camOn,
+    noiseSuppressionEnabled,
+    noiseSuppressionPreset,
+    noiseSuppressionSupported,
+    noiseSuppressionActive,
+    setNoiseSuppressionEnabled,
+    setNoiseSuppressionPreset,
+    toggleNoiseSuppression,
     sharing,
     sharingPeers,
     speaking,
