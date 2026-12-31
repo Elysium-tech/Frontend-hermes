@@ -292,6 +292,7 @@ onBeforeUnmount(() => {
 <template>
   <div
     v-if="!isDock || call.phase === 'active' || call.phase === 'connecting'"
+    class="call-surface"
     :class="
       isDock
         ? 'dark fixed right-4 bottom-4 z-40 flex max-h-[80vh] w-[min(24rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-white/10 bg-neutral-950 text-white shadow-2xl'

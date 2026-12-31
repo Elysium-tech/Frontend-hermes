@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMediaQuery } from '@vueuse/core'
 import { Hash, MessageSquare, Pencil, Plus, Trash2 } from '@lucide/vue'
@@ -52,6 +52,49 @@ const initializing = ref(true)
 const pendingCallChannelId = ref<string | null>(null)
 const enteringCall = ref(false)
 const callFullscreen = ref(false)
+
+/**
+ * Alterna entre o PiP (dock) e a chamada em tela cheia com um FLIP suave:
+ * mede o retângulo atual, troca o modo e anima o novo overlay do retângulo
+ * anterior até o destino (expansão a partir do canto / recolhimento de volta).
+ */
+async function setCallFullscreen(next: boolean) {
+  if (callFullscreen.value === next) return
+  const reduceMotion =
+    typeof window !== 'undefined' &&
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  const previous = reduceMotion ? null : document.querySelector<HTMLElement>('.call-surface')
+  const first = previous?.getBoundingClientRect() ?? null
+  callFullscreen.value = next
+  await nextTick()
+  if (!first) return
+  const surface = document.querySelector<HTMLElement>('.call-surface')
+  if (!surface || typeof surface.animate !== 'function') return
+  const last = surface.getBoundingClientRect()
+  if (!last.width || !last.height) return
+  const translateX = first.left - last.left
+  const translateY = first.top - last.top
+  const scaleX = first.width / last.width
+  const scaleY = first.height / last.height
+  surface.animate(
+    [
+      {
+        transformOrigin: 'top left',
+        transform: `translate(${translateX}px, ${translateY}px) scale(${scaleX}, ${scaleY})`,
+        opacity: 0.85,
+      },
+      {
+        transformOrigin: 'top left',
+        transform: 'translate(0, 0) scale(1, 1)',
+        opacity: 1,
+      },
+    ],
+    {
+      duration: next ? 430 : 380,
+      easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+    },
+  )
+}
 
 const routeServerId = computed(
   () => (props.serverId as string | undefined) ?? (route.params.serverId as string | undefined),
@@ -203,7 +246,7 @@ function openCallLobby(channelId: string) {
     call.guildId === servers.activeGuildId &&
     call.channelId === channelId
   ) {
-    callFullscreen.value = true
+    void setCallFullscreen(true)
     return
   }
   pendingCallChannelId.value = channelId
@@ -639,7 +682,7 @@ function onChannelContextMenu(channelId: string, event: MouseEvent) {
         :channel-id="call.channelId"
         :channel-name="callChannelName"
         :guild-name="callGuildName"
-        @minimize="callFullscreen = false"
+        @minimize="setCallFullscreen(false)"
       />
       <CallOverlay
         v-else
@@ -648,7 +691,7 @@ function onChannelContextMenu(channelId: string, event: MouseEvent) {
         :channel-id="call.channelId"
         :channel-name="callChannelName"
         :guild-name="callGuildName"
-        @expand="callFullscreen = true"
+        @expand="setCallFullscreen(true)"
       />
     </template>
     <ContextMenu
