@@ -93,7 +93,12 @@ const noisePresets: Array<{
   {
     id: 'strong',
     label: 'Forte',
-    description: 'Corta mais o ruído — melhor para ambientes barulhentos.',
+    description: 'Corta mais o ruído, ideal para ambientes barulhentos.',
+  },
+  {
+    id: 'maximum',
+    label: 'Máxima',
+    description: 'Corta o máximo de ruído de fundo, indicado para ambientes muito barulhentos.',
   },
 ]
 
@@ -840,12 +845,12 @@ onBeforeUnmount(() => {
               <legend class="text-[10px] font-bold tracking-wide text-neutral-400 uppercase">
                 Intensidade
               </legend>
-              <div class="mt-1.5 grid grid-cols-3 gap-1 rounded-lg bg-white/5 p-1">
+              <div class="mt-1.5 grid grid-cols-4 gap-1 rounded-lg bg-white/5 p-1">
                 <button
                   v-for="preset in noisePresets"
                   :key="preset.id"
                   type="button"
-                  class="rounded-md px-2 py-1.5 text-[11px] font-semibold transition-all duration-200 ease-out active:scale-95"
+                  class="truncate rounded-md px-1.5 py-1.5 text-[11px] font-semibold transition-all duration-200 ease-out active:scale-95"
                   :class="
                     call.noiseSuppressionPreset === preset.id
                       ? 'bg-emerald-500/20 text-emerald-300 shadow-[0_0_14px_-4px_rgba(52,211,153,0.6)]'

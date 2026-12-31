@@ -13,7 +13,7 @@ import noiseGateWorkletUrl from '@sapphi-red/web-noise-suppressor/noiseGateWorkl
 import rnnoiseWasmUrl from '@sapphi-red/web-noise-suppressor/rnnoise.wasm?url'
 import rnnoiseSimdWasmUrl from '@sapphi-red/web-noise-suppressor/rnnoise_simd.wasm?url'
 
-export type NoiseSuppressionPreset = 'light' | 'standard' | 'strong'
+export type NoiseSuppressionPreset = 'light' | 'standard' | 'strong' | 'maximum'
 
 export interface NoiseSuppressionOptions {
   highPassHz: number
@@ -47,6 +47,12 @@ export const NOISE_SUPPRESSION_PRESETS: Record<
     openThreshold: -38,
     closeThreshold: -50,
     holdMs: 450,
+  },
+  maximum: {
+    highPassHz: 130,
+    openThreshold: -34,
+    closeThreshold: -46,
+    holdMs: 520,
   },
 }
 
