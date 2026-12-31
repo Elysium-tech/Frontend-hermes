@@ -11,6 +11,11 @@ function getDocumentPip(): DocumentPictureInPictureApi | undefined {
     .documentPictureInPicture
 }
 
+function isElectronDesktop(): boolean {
+  if (typeof window === 'undefined') return false
+  return Boolean((window as Window & { hermesDesktop?: { isElectron?: boolean } }).hermesDesktop?.isElectron)
+}
+
 function copyStylesToWindow(targetDoc: Document) {
   targetDoc.documentElement.className = document.documentElement.className
   targetDoc.body.style.margin = '0'
@@ -56,13 +61,32 @@ export function useCallPip() {
   const supportsVideoPip = computed(
     () => typeof document !== 'undefined' && Boolean(document.pictureInPictureEnabled),
   )
-  const canUsePip = computed(() => supportsDocumentPip.value || supportsVideoPip.value)
+  const canUsePip = computed(
+    () => supportsDocumentPip.value || isElectronDesktop() || supportsVideoPip.value,
+  )
 
   function clearPipState() {
     pipWindow = null
     pipContainer.value = null
     activeVideoEl = null
     isPipOpen.value = false
+  }
+
+  function mountPipWindow(win: Window) {
+    pipWindow = win
+    copyStylesToWindow(win.document)
+    const root = win.document.createElement('div')
+    root.id = 'hermes-pip-root'
+    root.className = 'dark flex h-full w-full flex-col'
+    root.style.height = '100%'
+    root.style.width = '100%'
+    root.style.display = 'flex'
+    root.style.flexDirection = 'column'
+    win.document.body.appendChild(root)
+    pipContainer.value = root
+    isPipOpen.value = true
+    win.addEventListener('pagehide', clearPipState, { once: true })
+    win.addEventListener('beforeunload', clearPipState, { once: true })
   }
 
   function closePip() {
@@ -87,23 +111,23 @@ export function useCallPip() {
       return false
     }
 
+    if (isElectronDesktop()) {
+      try {
+        const win = window.open('', 'hermes-pip', 'width=420,height=260')
+        if (win) {
+          mountPipWindow(win)
+          return true
+        }
+      } catch {
+        // Fallback caso window.open falhe.
+      }
+    }
+
     const docPip = getDocumentPip()
     if (docPip) {
       try {
         const win = await docPip.requestWindow({ width: 420, height: 260 })
-        pipWindow = win
-        copyStylesToWindow(win.document)
-        const root = win.document.createElement('div')
-        root.id = 'hermes-pip-root'
-        root.className = 'dark flex h-full w-full flex-col'
-        root.style.height = '100%'
-        root.style.width = '100%'
-        root.style.display = 'flex'
-        root.style.flexDirection = 'column'
-        win.document.body.appendChild(root)
-        pipContainer.value = root
-        isPipOpen.value = true
-        win.addEventListener('pagehide', clearPipState, { once: true })
+        mountPipWindow(win)
         return true
       } catch {
         // Fallback para Video PiP caso Document PiP seja bloqueado.
