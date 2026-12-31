@@ -46,6 +46,18 @@ const ROLE_LABELS: Record<string, string> = {
   MODERATOR: 'Moderador',
   MEMBER: 'Membro',
 }
+const ROLE_RANK: Record<string, number> = {
+  OWNER: 4,
+  ADMIN: 3,
+  MODERATOR: 2,
+  MEMBER: 1,
+}
+export const ASSIGNABLE_ROLES = ['ADMIN', 'MODERATOR', 'MEMBER'] as const
+export type AssignableRole = (typeof ASSIGNABLE_ROLES)[number]
+
+export function roleRank(role?: string | null): number {
+  return ROLE_RANK[(role ?? 'MEMBER').toUpperCase()] ?? 1
+}
 const PRESENCE_ORDER: Presence[] = ['online', 'idle', 'dnd', 'offline']
 const PRESENCE_LABELS: Record<Presence, string> = {
   online: 'Disponível',

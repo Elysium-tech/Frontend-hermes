@@ -59,6 +59,27 @@ export interface MessageNotificationPayload {
   createdAt: string
 }
 
+// Eventos de RBAC/servidor emitidos pelo backend nas rooms guild:{id} / user:{id}.
+export const GuildEvents = {
+  updated: 'guild:updated',
+  deleted: 'guild:deleted',
+  ownerTransferred: 'guild:owner-transferred',
+  memberUpdated: 'guild:member-updated',
+  memberRemoved: 'guild:member-removed',
+} as const
+
+export type GuildEventType = (typeof GuildEvents)[keyof typeof GuildEvents]
+
+export interface GuildEvent {
+  type: GuildEventType
+  guildId: string
+  userId?: string
+  role?: string
+  previousOwnerId?: string
+  newOwnerId?: string
+}
+
+type GuildEventListener = (event: GuildEvent) => void
 type StatusListener = (s: ChatConnectionStatus) => void
 type MessageListener = (msg: BackendMessage) => void
 type AckListener = (ack: ChatAck) => void
@@ -76,6 +97,7 @@ const errorListeners = new Set<ErrorListener>()
 const typingListeners = new Set<TypingListener>()
 const presenceListeners = new Set<PresenceListener>()
 const messageNotificationListeners = new Set<MessageNotificationListener>()
+const guildEventListeners = new Set<GuildEventListener>()
 
 function resolveUrl(): string {
   const env = import.meta.env as Record<string, string | undefined>
@@ -130,6 +152,11 @@ export function onChatPresence(cb: PresenceListener): () => void {
 export function onMessageNotification(cb: MessageNotificationListener): () => void {
   messageNotificationListeners.add(cb)
   return () => messageNotificationListeners.delete(cb)
+}
+
+export function onGuildEvent(cb: GuildEventListener): () => void {
+  guildEventListeners.add(cb)
+  return () => guildEventListeners.delete(cb)
 }
 
 export interface GuildUpdatedPayload {
@@ -189,6 +216,16 @@ function bindSocket(s: Socket) {
   s.on(ChatEvents.notification, (payload: MessageNotificationPayload) => {
     messageNotificationListeners.forEach((cb) => cb(payload))
   })
+  for (const type of Object.values(GuildEvents)) {
+    s.on(type, (payload?: Record<string, unknown>) => {
+      const event: GuildEvent = {
+        ...(payload ?? {}),
+        type,
+        guildId: String(payload?.guildId ?? ''),
+      } as GuildEvent
+      guildEventListeners.forEach((cb) => cb(event))
+    })
+  }
   s.on('guild:updated', (p: GuildUpdatedPayload) => {
     guildUpdatedListeners.forEach((cb) => cb(p))
   })
