@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Maximize2, MonitorUp, Volume2, VolumeX, X } from '@lucide/vue'
+import { Eye, EyeOff, Maximize2, MonitorUp, Volume2, VolumeX, X } from '@lucide/vue'
 import { onClickOutside } from '@vueuse/core'
 import Avatar from '@/shared/components/ui/Avatar.vue'
 import StreamVideo from '@/features/calls/components/StreamVideo.vue'
@@ -28,6 +28,7 @@ const hasCameraVideo = computed(() => Boolean(props.stream?.getVideoTracks().len
 const call = useCallStore()
 const tile = ref<HTMLElement | null>(null)
 const showAudio = ref(false)
+const showFaceCam = ref(false)
 
 onClickOutside(tile, () => {
   if (showAudio.value) showAudio.value = false
@@ -71,7 +72,7 @@ function onVolume(source: CallAudioSource, event: Event) {
           class="aspect-video w-full bg-black object-contain"
         />
         <div
-          v-if="hasCameraVideo"
+          v-if="hasCameraVideo && showFaceCam"
           class="absolute right-2 bottom-12 z-10 w-24 overflow-hidden rounded-lg bg-neutral-900 shadow-2xl ring-1 ring-white/25 sm:w-28"
         >
           <StreamVideo :stream="stream" muted class="aspect-video w-full object-cover" />
@@ -106,8 +107,22 @@ function onVolume(source: CallAudioSource, event: Event) {
         class="absolute top-2 left-2 inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-1 text-[11px] font-semibold text-emerald-300"
       >
         <MonitorUp class="h-3.5 w-3.5" />
-        Ao vivo
+        Apresentando
       </span>
+
+      <button
+        v-if="showDualScreen && hasCameraVideo"
+        type="button"
+        class="focus-brand absolute top-2 right-11 flex h-8 w-8 items-center justify-center rounded-lg bg-black/60 text-white transition hover:bg-black/80"
+        :class="showFaceCam && 'text-emerald-300'"
+        :aria-label="showFaceCam ? `Ocultar câmera de ${label()}` : `Mostrar câmera de ${label()}`"
+        :aria-pressed="showFaceCam"
+        v-tooltip="showFaceCam ? 'Ocultar câmera' : 'Mostrar câmera'"
+        @click.stop="showFaceCam = !showFaceCam"
+      >
+        <EyeOff v-if="showFaceCam" class="h-4 w-4" />
+        <Eye v-else class="h-4 w-4" />
+      </button>
 
       <button
         v-if="sharing"

@@ -30,6 +30,7 @@ import RemotePeerTile from '@/features/calls/components/RemotePeerTile.vue'
 import StreamVideo from '@/features/calls/components/StreamVideo.vue'
 import CallChat from '@/features/calls/components/CallChat.vue'
 import { useCallPip } from '@/features/calls/services/useCallPip'
+import { selectPipTarget } from '@/features/calls/services/pip-target'
 import CallAudioMixer from '@/features/calls/components/CallAudioMixer.vue'
 import { vTooltip } from '@/shared/components/ui/tooltip'
 import { toggleUiSounds, uiSoundsEnabled } from '@/shared/services/sound-effects'
@@ -62,7 +63,7 @@ const now = ref(Date.now())
 const showChat = ref(false)
 const collapsed = ref(false)
 const focusedUserId = ref<string | null>(null)
-const showFocusedFaceCam = ref(true)
+const showFocusedFaceCam = ref(false)
 const focusedVideoRef = ref<InstanceType<typeof StreamVideo> | null>(null)
 const localVideoRef = ref<InstanceType<typeof StreamVideo> | null>(null)
 
@@ -92,7 +93,7 @@ const phaseLabel = computed(() => {
     case 'connecting':
       return 'Conectando'
     case 'active':
-      return 'Ao vivo'
+      return 'Em chamada'
     default:
       return 'Encerrada'
   }
@@ -227,33 +228,34 @@ watch(
   { immediate: true },
 )
 
-const pipPresenterId = computed(
-  () =>
-    focusedUserId.value ||
-    remoteSharers.value[0] ||
-    (call.sharing ? call.selfId : '') ||
-    remoteParticipants.value[0] ||
-    call.selfId,
+const pipTarget = computed(() =>
+  selectPipTarget({
+    selfId: call.selfId,
+    focusedUserId: focusedUserId.value,
+    isSelfSharing: call.sharing,
+    remoteParticipants: remoteParticipants.value,
+    remoteSharers: remoteSharers.value,
+    speaking: call.speaking,
+  }),
 )
-const pipIsScreenShare = computed(() => {
-  const id = pipPresenterId.value
-  if (!id) return false
-  return id === call.selfId ? call.sharing : call.isSharing(id)
-})
+const pipPresenterId = computed(() => pipTarget.value.targetUserId)
+const pipIsScreenShare = computed(() => pipTarget.value.isScreenShare)
+const pipIsSelfPresenting = computed(() => pipTarget.value.isSelfPresenting)
 const pipPrimaryStream = computed<MediaStream | null>(() => {
   const id = pipPresenterId.value
   if (!id) return null
   if (pipIsScreenShare.value) {
-    return id === call.selfId
-      ? call.screenStream
-      : (call.remoteScreenStreams[id] ?? call.remoteStreams[id] ?? null)
+    return call.remoteScreenStreams[id] ?? call.remoteStreams[id] ?? null
+  }
+  if (pipIsSelfPresenting.value && id === call.selfId) {
+    return null
   }
   return id === call.selfId ? call.localStream : (call.remoteStreams[id] ?? null)
 })
 const pipCameraStream = computed<MediaStream | null>(() => {
   const id = pipPresenterId.value
-  if (!id) return null
-  return id === call.selfId ? call.localStream : (call.remoteStreams[id] ?? null)
+  if (!id || id === call.selfId) return null
+  return call.remoteStreams[id] ?? null
 })
 
 function handleTogglePip() {
@@ -651,7 +653,7 @@ onBeforeUnmount(() => {
                 class="absolute top-2 left-2 inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-1 text-[11px] font-semibold text-emerald-300"
               >
                 <MonitorUp class="h-3.5 w-3.5" />
-                Ao vivo
+                Apresentando
               </span>
               <button
                 v-if="call.sharing"
@@ -841,10 +843,13 @@ onBeforeUnmount(() => {
           <div class="flex min-w-0 items-center gap-2">
             <MonitorUp class="h-4 w-4 shrink-0 text-emerald-400" />
             <p class="truncate text-sm font-semibold">
-              Ao vivo ·
-              <span :style="{ color: colorOf(focusedUserId || focusedName) }">
-                {{ focusedName }}
-              </span>
+              <template v-if="focusedUserId === call.selfId">Sua tela</template>
+              <template v-else>
+                Tela de
+                <span :style="{ color: colorOf(focusedUserId || focusedName) }">
+                  {{ focusedName }}
+                </span>
+              </template>
             </p>
           </div>
           <div class="flex shrink-0 items-center gap-2">
@@ -958,8 +963,10 @@ onBeforeUnmount(() => {
         :presenter-color="colorOf(pipPresenterId)"
         :is-screen-share="pipIsScreenShare"
         :is-self="pipPresenterId === call.selfId"
+        :is-self-presenting="pipIsSelfPresenting"
         @return-to-call="handleReturnFromPip"
         @end-call="handleEnd"
+        @stop-share="call.stopScreenShare()"
       />
     </Teleport>
   </div>

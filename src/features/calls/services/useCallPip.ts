@@ -90,7 +90,7 @@ export function useCallPip() {
     const docPip = getDocumentPip()
     if (docPip) {
       try {
-        const win = await docPip.requestWindow({ width: 480, height: 300 })
+        const win = await docPip.requestWindow({ width: 420, height: 260 })
         pipWindow = win
         copyStylesToWindow(win.document)
         const root = win.document.createElement('div')
