@@ -30,6 +30,8 @@ export type UiSoundName =
   | 'screen-share-stop'
   | 'noise-suppression-on'
   | 'noise-suppression-off'
+  | 'ui-sounds-on'
+  | 'ui-sounds-off'
   | 'audio-mute'
   | 'audio-unmute'
   | 'call-message'
@@ -128,6 +130,20 @@ const SOUNDS: Record<UiSoundName, SoundDefinition> = {
       { freq: 783.99, at: 0, dur: 0.08, type: 'sine', gain: 0.34 },
       { freq: 659.25, at: 0.06, dur: 0.08, type: 'sine', gain: 0.32 },
       { freq: 523.25, at: 0.12, dur: 0.14, type: 'sine', gain: 0.3 },
+    ],
+  },
+  'ui-sounds-on': {
+    master: 0.18,
+    tones: [
+      { freq: 659.25, at: 0, dur: 0.07, type: 'triangle', gain: 0.34 },
+      { freq: 880, at: 0.06, dur: 0.14, type: 'sine', gain: 0.36 },
+    ],
+  },
+  'ui-sounds-off': {
+    master: 0.16,
+    tones: [
+      { freq: 880, at: 0, dur: 0.07, type: 'triangle', gain: 0.32 },
+      { freq: 587.33, at: 0.06, dur: 0.12, type: 'sine', gain: 0.3 },
     ],
   },
   'audio-mute': {

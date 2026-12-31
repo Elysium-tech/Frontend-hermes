@@ -28,7 +28,7 @@ import StreamVideo from '@/features/calls/components/StreamVideo.vue'
 import CallChat from '@/features/calls/components/CallChat.vue'
 import CallAudioMixer from '@/features/calls/components/CallAudioMixer.vue'
 import { vTooltip } from '@/shared/components/ui/tooltip'
-import { toggleUiSounds, uiSoundsEnabled } from '@/shared/services/sound-effects'
+import { playUiSound, toggleUiSounds, uiSoundsEnabled } from '@/shared/services/sound-effects'
 import { useCallStore } from '@/features/calls/state/useCallStore'
 import { useAuthStore } from '@/features/auth/state/useAuthStore'
 import { useMembersStore } from '@/features/members/state/useMembersStore'
@@ -71,7 +71,14 @@ const noiseSuppressionLabel = computed(() => {
 })
 
 function onToggleSounds() {
+  if (soundsOn.value) {
+    // Toca antes de desligar, pois playUiSound respeita a preferência desligada.
+    playUiSound('ui-sounds-off')
+    toggleUiSounds()
+    return
+  }
   toggleUiSounds()
+  playUiSound('ui-sounds-on')
 }
 
 const isDock = computed(() => props.mode === 'dock')
@@ -635,14 +642,33 @@ onBeforeUnmount(() => {
           <p v-if="call.error" class="text-center text-sm text-amber-300">{{ call.error }}</p>
         </div>
 
-        <CallChat
-          v-if="showChat"
-          :class="
+        <div
+          class="grid min-h-0 overflow-hidden duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+          :class="[
             isDock
-              ? 'max-h-56 shrink-0 border-t border-white/10'
-              : 'w-80 shrink-0 border-l border-white/10'
-          "
-        />
+              ? 'transition-[grid-template-rows,opacity]'
+              : 'h-full transition-[grid-template-columns,opacity]',
+            isDock
+              ? showChat
+                ? 'grid-rows-[1fr]'
+                : 'grid-rows-[0fr]'
+              : 'grid-rows-[1fr]',
+            !isDock && (showChat ? 'grid-cols-[1fr]' : 'grid-cols-[0fr]'),
+            showChat ? 'opacity-100' : 'pointer-events-none opacity-0',
+          ]"
+          :inert="!showChat"
+          :aria-hidden="!showChat ? 'true' : undefined"
+        >
+          <div class="min-h-0 min-w-0 overflow-hidden">
+            <CallChat
+              :class="
+                isDock
+                  ? 'max-h-56 border-t border-white/10'
+                  : 'h-full w-80 border-l border-white/10'
+              "
+            />
+          </div>
+        </div>
         </div>
         </div>
       </div>
