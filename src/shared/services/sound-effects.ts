@@ -28,6 +28,8 @@ export type UiSoundName =
   | 'camera-on'
   | 'screen-share-start'
   | 'screen-share-stop'
+  | 'noise-suppression-on'
+  | 'noise-suppression-off'
   | 'audio-mute'
   | 'audio-unmute'
   | 'call-message'
@@ -109,6 +111,23 @@ const SOUNDS: Record<UiSoundName, SoundDefinition> = {
       { freq: 783.99, at: 0, dur: 0.1, type: 'sine', gain: 0.4 },
       { freq: 587.33, at: 0.08, dur: 0.12, type: 'sine', gain: 0.38 },
       { freq: 440, at: 0.16, dur: 0.18, type: 'sine', gain: 0.32 },
+    ],
+  },
+  'noise-suppression-on': {
+    master: 0.2,
+    tones: [
+      { freq: 523.25, at: 0, dur: 0.08, type: 'sine', gain: 0.34 },
+      { freq: 659.25, at: 0.06, dur: 0.08, type: 'sine', gain: 0.34 },
+      { freq: 783.99, at: 0.12, dur: 0.16, type: 'sine', gain: 0.38 },
+      { freq: 1046.5, at: 0.12, dur: 0.18, type: 'triangle', gain: 0.12 },
+    ],
+  },
+  'noise-suppression-off': {
+    master: 0.18,
+    tones: [
+      { freq: 783.99, at: 0, dur: 0.08, type: 'sine', gain: 0.34 },
+      { freq: 659.25, at: 0.06, dur: 0.08, type: 'sine', gain: 0.32 },
+      { freq: 523.25, at: 0.12, dur: 0.14, type: 'sine', gain: 0.3 },
     ],
   },
   'audio-mute': {
