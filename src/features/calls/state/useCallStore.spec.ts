@@ -164,6 +164,7 @@ describe('useCallStore (dual stream)', () => {
     vi.stubGlobal('MediaStream', function (this: unknown, tracks?: MediaStreamTrack[]) {
       return makeFakeStream(tracks ?? [])
     })
+    vi.stubGlobal('AudioWorkletNode', class {})
     mockSignal.mockClear()
     mockJoin.mockReset()
     mockRequestDisplayMedia.mockReset()
