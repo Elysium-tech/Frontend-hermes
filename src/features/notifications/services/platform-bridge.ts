@@ -26,7 +26,7 @@ export interface HermesNotificationsPlugin {
   addListener?: (
     eventName: 'callAction' | 'notificationClick',
     listenerFunc: (data: { action?: string; url?: string }) => void,
-  ) => Promise<{ remove: () => Promise<void> }>
+  ) => Promise<{ remove: () => Promise<void> }> | { remove: () => Promise<void> }
 }
 
 interface CapacitorGlobal {

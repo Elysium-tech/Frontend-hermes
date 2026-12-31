@@ -16,26 +16,30 @@ export function useNativeCallNotification(options: {
   let active = false
   let listenerHandle: { remove: () => Promise<void> } | null = null
 
-  void plugin
-    .addListener?.('callAction', (data) => {
-      switch (data.action) {
-        case 'toggle_mic':
-          call.toggleMic()
-          break
-        case 'toggle_cam':
-          void call.toggleCam()
-          break
-        case 'enter_pip':
-          void plugin.enterPictureInPicture?.()
-          break
-        case 'hangup':
-          call.end()
-          break
-      }
-    })
-    .then((handle) => {
-      listenerHandle = handle ?? null
-    })
+  if (typeof plugin.addListener === 'function') {
+    void Promise.resolve(
+      plugin.addListener('callAction', (data) => {
+        switch (data?.action) {
+          case 'toggle_mic':
+            call.toggleMic()
+            break
+          case 'toggle_cam':
+            void call.toggleCam()
+            break
+          case 'enter_pip':
+            void plugin.enterPictureInPicture?.()
+            break
+          case 'hangup':
+            call.end()
+            break
+        }
+      }),
+    )
+      .then((handle) => {
+        listenerHandle = handle ?? null
+      })
+      .catch(() => undefined)
+  }
 
   const stopWatch = watch(
     [() => call.isActive, () => call.micOn, () => call.camOn, options.channelName, options.guildName],
