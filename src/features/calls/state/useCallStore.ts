@@ -172,6 +172,7 @@ export const useCallStore = defineStore('call', () => {
   let joinTimer: ReturnType<typeof setTimeout> | null = null
   let noiseGraph: NoiseSuppressionGraph | null = null
   let noiseGraphRequest = 0
+  let camTogglePending = false
 
   function sendSignal(to: string, type: string, data: unknown) {
     const from = selfId.value
@@ -864,25 +865,19 @@ export const useCallStore = defineStore('call', () => {
 
   async function prepareMedia(): Promise<boolean> {
     mediaError.value = ''
+    // Câmera começa desligada: só pedimos o microfone ao entrar; a câmera é
+    // adquirida sob demanda no primeiro toggleCam().
     try {
-      rawLocalStream.value = await requestLocalMedia({ audio: true, video: true })
-    } catch (videoErr) {
-      try {
-        rawLocalStream.value = await requestLocalMedia({ audio: true, video: false })
-        mediaError.value =
-          videoErr instanceof Error
-            ? `${videoErr.message} Entrando apenas com áudio.`
-            : 'Câmera indisponível — entrando apenas com áudio.'
-      } catch (audioErr) {
-        mediaError.value =
-          audioErr instanceof Error
-            ? audioErr.message
-            : 'Não foi possível acessar microfone/câmera.'
-        return false
-      }
+      rawLocalStream.value = await requestLocalMedia({ audio: true, video: false })
+    } catch (audioErr) {
+      mediaError.value =
+        audioErr instanceof Error
+          ? audioErr.message
+          : 'Não foi possível acessar o microfone.'
+      return false
     }
     micOn.value = isTrackEnabled(rawLocalStream.value, 'audio')
-    camOn.value = isTrackEnabled(rawLocalStream.value, 'video')
+    camOn.value = false
     localStream.value = rawLocalStream.value
     // RNNoise é opcional: se o navegador não suportar ou o WASM falhar, segue com o mic original.
     if (noiseSuppressionEnabled.value) {
@@ -1028,11 +1023,44 @@ export const useCallStore = defineStore('call', () => {
     playUiSound(micOn.value ? 'mic-unmute' : 'mic-mute')
   }
 
-  function toggleCam() {
-    if (!localStream.value?.getVideoTracks().length) return
-    camOn.value = !camOn.value
-    setTrackEnabled(localStream.value, 'video', camOn.value)
-    playUiSound(camOn.value ? 'camera-on' : 'camera-off')
+  async function toggleCam() {
+    if (camTogglePending) return
+    const raw = rawLocalStream.value
+    if (!raw) return
+
+    if (camOn.value) {
+      camOn.value = false
+      setTrackEnabled(localStream.value, 'video', false)
+      setTrackEnabled(raw, 'video', false)
+      playUiSound('camera-off')
+      return
+    }
+
+    camTogglePending = true
+    try {
+      let videoTrack = raw.getVideoTracks()[0] ?? null
+      if (!videoTrack) {
+        // Câmera desligada por padrão: adquire o vídeo apenas quando o usuário liga.
+        const camStream = await requestLocalMedia({ audio: false, video: true })
+        videoTrack = camStream.getVideoTracks()[0] ?? null
+        if (!videoTrack) return
+        raw.addTrack(videoTrack)
+        const current = localStream.value ?? raw
+        if (!current.getVideoTracks().some((track) => track.id === videoTrack!.id)) {
+          // Reatribui para disparar os watchers/computed (shallowRef não observa addTrack).
+          localStream.value = new MediaStream([...current.getTracks(), videoTrack])
+        }
+      }
+      videoTrack.enabled = true
+      camOn.value = true
+      await replaceOutgoingVideo(videoTrack)
+      playUiSound('camera-on')
+    } catch (err) {
+      mediaError.value =
+        err instanceof Error ? err.message : 'Não foi possível acessar a câmera.'
+    } finally {
+      camTogglePending = false
+    }
   }
 
   async function replaceOutgoingVideo(track: MediaStreamTrack | null) {
