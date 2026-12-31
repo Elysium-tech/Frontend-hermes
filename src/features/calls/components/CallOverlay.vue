@@ -235,14 +235,26 @@ function noticePreview(notice: { content: string; audioUrl?: string | null }): s
   return notice.audioUrl ? 'Mensagem de áudio' : 'Nova mensagem'
 }
 
+const chatVisible = computed(() => showChat.value && (!isDock.value || !collapsed.value))
+
 function toggleChat() {
-  showChat.value = !showChat.value
+  if (chatVisible.value) {
+    showChat.value = false
+    return
+  }
+  showChat.value = true
+  if (isDock.value && collapsed.value) collapsed.value = false
 }
 
 function openChatFromNotice() {
   showChat.value = true
+  if (isDock.value && collapsed.value) collapsed.value = false
   call.markCallChatRead()
 }
+
+watch(showChat, (open) => {
+  if (open && isDock.value && collapsed.value) collapsed.value = false
+})
 
 function onFocusedPresentationVolume(event: Event) {
   const id = focusedUserId.value
@@ -421,15 +433,15 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="focus-brand flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-neutral-300 transition-all duration-200 ease-out hover:scale-105 hover:bg-white/10 hover:text-white active:scale-90"
-            :class="showChat && 'bg-white/10 text-white shadow-[0_0_14px_-4px_rgba(255,255,255,0.45)]'"
+            :class="chatVisible && 'bg-white/10 text-white shadow-[0_0_14px_-4px_rgba(255,255,255,0.45)]'"
             :aria-label="
-              showChat
+              chatVisible
                 ? 'Fechar chat da chamada'
                 : call.callChatUnread > 0
                   ? `Abrir chat da chamada (${call.callChatUnread} não ${call.callChatUnread === 1 ? 'lida' : 'lidas'})`
                   : 'Abrir chat da chamada'
             "
-            :aria-pressed="showChat"
+            :aria-pressed="chatVisible"
             v-tooltip="'Chat da chamada'"
             @click="toggleChat"
           >
@@ -924,7 +936,7 @@ onBeforeUnmount(() => {
     <CallAudioMixer v-if="call.phase === 'active'" />
 
     <button
-      v-if="call.phase === 'active' && !showChat && call.callChatNotice"
+      v-if="call.phase === 'active' && !chatVisible && call.callChatNotice"
       type="button"
       class="focus-brand absolute right-4 bottom-20 z-30 flex max-w-[min(20rem,calc(100vw-2rem))] items-center gap-2 rounded-xl border border-emerald-400/30 bg-neutral-900/95 px-3 py-2 text-left text-white shadow-2xl backdrop-blur transition hover:border-emerald-400/60"
       aria-label="Abrir chat da chamada com a nova mensagem"
