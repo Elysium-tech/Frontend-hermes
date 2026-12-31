@@ -412,11 +412,14 @@ onBeforeUnmount(() => {
           type="button"
           class="focus-brand flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-neutral-300 transition-all duration-200 ease-out hover:scale-105 hover:bg-white/10 hover:text-white active:scale-90"
           :aria-label="collapsed ? 'Expandir painel' : 'Recolher painel'"
+          :aria-expanded="!collapsed"
           v-tooltip="collapsed ? 'Expandir painel' : 'Recolher painel'"
           @click="collapsed = !collapsed"
         >
-          <ChevronUp v-if="collapsed" class="h-4 w-4" />
-          <ChevronDown v-else class="h-4 w-4" />
+          <Transition name="icon-pop" mode="out-in">
+            <ChevronUp v-if="collapsed" key="up" class="h-4 w-4" />
+            <ChevronDown v-else key="down" class="h-4 w-4" />
+          </Transition>
         </button>
       </div>
     </header>
@@ -511,7 +514,18 @@ onBeforeUnmount(() => {
     <template v-else-if="call.phase === 'active'">
       <div class="flex min-h-0 flex-1" :class="isDock ? 'flex-col' : 'flex-row'">
         <div
-          v-if="!isDock || !collapsed"
+          class="grid min-h-0 flex-1"
+          :class="[
+            isDock && 'transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
+            isDock && collapsed
+              ? 'pointer-events-none grid-rows-[0fr] opacity-0'
+              : 'grid-rows-[1fr] opacity-100',
+          ]"
+          :inert="isDock && collapsed"
+          :aria-hidden="isDock && collapsed ? 'true' : undefined"
+        >
+        <div class="flex min-h-0 overflow-hidden" :class="isDock ? 'flex-col' : 'flex-row'">
+        <div
           class="flex min-w-0 flex-1 flex-col items-center justify-center gap-3 overflow-y-auto"
           :class="isDock ? 'max-h-[50vh] px-2.5 py-2.5' : 'px-4 py-6 sm:px-6'"
         >
@@ -622,13 +636,15 @@ onBeforeUnmount(() => {
         </div>
 
         <CallChat
-          v-if="showChat && (!isDock || !collapsed)"
+          v-if="showChat"
           :class="
             isDock
               ? 'max-h-56 shrink-0 border-t border-white/10'
               : 'w-80 shrink-0 border-l border-white/10'
           "
         />
+        </div>
+        </div>
       </div>
     </template>
 
