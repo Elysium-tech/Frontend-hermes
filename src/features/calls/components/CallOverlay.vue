@@ -30,6 +30,7 @@ import RemotePeerTile from '@/features/calls/components/RemotePeerTile.vue'
 import StreamVideo from '@/features/calls/components/StreamVideo.vue'
 import CallChat from '@/features/calls/components/CallChat.vue'
 import { useCallPip } from '@/features/calls/services/useCallPip'
+import { isNativePip } from '@/features/calls/services/useNativeCallNotification'
 import { selectPipTarget } from '@/features/calls/services/pip-target'
 import CallAudioMixer from '@/features/calls/components/CallAudioMixer.vue'
 import { vTooltip } from '@/shared/components/ui/tooltip'
@@ -123,6 +124,22 @@ const memberColors = computed(
         .map((member) => [member.id, member.color ?? null]),
     ),
 )
+const memberAvatars = computed(
+  () =>
+    new Map(
+      members.groups
+        .flatMap((group) => group.members)
+        .map((member) => [member.id, member.avatarUrl ?? null]),
+    ),
+)
+
+function avatarOf(userId: string): string | null {
+  if (!userId) return null
+  if (userId === call.selfId) return auth.user?.avatarUrl ?? null
+  const profile = roomParticipants.value.find((participant) => participant.userId === userId)
+  if (profile?.avatarUrl) return profile.avatarUrl
+  return memberAvatars.value.get(userId) ?? null
+}
 
 function rawColorOf(userId: string): string | null {
   if (!userId) return null
@@ -961,6 +978,7 @@ onBeforeUnmount(() => {
         :camera-stream="pipCameraStream"
         :presenter-name="nameOf(pipPresenterId)"
         :presenter-color="colorOf(pipPresenterId)"
+        :presenter-avatar="avatarOf(pipPresenterId)"
         :is-screen-share="pipIsScreenShare"
         :is-self="pipPresenterId === call.selfId"
         :is-self-presenting="pipIsSelfPresenting"
@@ -968,6 +986,26 @@ onBeforeUnmount(() => {
         @end-call="handleEnd"
         @stop-share="call.stopScreenShare()"
       />
+    </Teleport>
+
+    <Teleport v-if="isNativePip && call.isActive" to="body">
+      <div class="fixed inset-0 z-[9999] bg-neutral-950">
+        <CallPipWindow
+          :channel-name="channelName"
+          :primary-stream="pipPrimaryStream"
+          :camera-stream="pipCameraStream"
+          :presenter-name="nameOf(pipPresenterId)"
+          :presenter-color="colorOf(pipPresenterId)"
+          :presenter-avatar="avatarOf(pipPresenterId)"
+          :is-screen-share="pipIsScreenShare"
+          :is-self="pipPresenterId === call.selfId"
+          :is-self-presenting="pipIsSelfPresenting"
+          hide-controls
+          @return-to-call="handleReturnFromPip"
+          @end-call="handleEnd"
+          @stop-share="call.stopScreenShare()"
+        />
+      </div>
     </Teleport>
   </div>
 </template>
