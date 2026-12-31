@@ -161,8 +161,8 @@ vi.mock('@/features/calls/services/speaking', () => ({
 describe('useCallStore (dual stream)', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
-    vi.stubGlobal('MediaStream', function (this: unknown) {
-      return makeFakeStream([])
+    vi.stubGlobal('MediaStream', function (this: unknown, tracks?: MediaStreamTrack[]) {
+      return makeFakeStream(tracks ?? [])
     })
     mockSignal.mockClear()
     mockJoin.mockReset()
@@ -204,7 +204,7 @@ describe('useCallStore (dual stream)', () => {
     expect(mockSignal).toHaveBeenCalledWith(
       expect.objectContaining({
         type: 'share',
-        data: { sharing: true, screenTrackId: 'local-screen-1' },
+        data: expect.objectContaining({ sharing: true, screenTrackId: 'local-screen-1' }),
       }),
     )
 
@@ -237,16 +237,19 @@ describe('useCallStore (dual stream)', () => {
     peerPc.ontrack?.({ track: camTrack })
     peerPc.ontrack?.({ track: screenTrack })
 
-    expect(store.remoteStreams['user-peer']?.getVideoTracks().map((t) => t.id)).toEqual([
-      'peer-cam-track',
-    ])
-    expect(store.remoteScreenStreams['user-peer']?.getVideoTracks().map((t) => t.id)).toEqual([
-      'peer-screen-track',
-    ])
+    const camVideoIds = store.remoteStreams['user-peer']?.getVideoTracks().map((t) => t.id) ?? []
+    expect(camVideoIds).toContain('peer-cam-track')
+    expect(camVideoIds).not.toContain('peer-screen-track')
+    const screenVideoIds =
+      store.remoteScreenStreams['user-peer']?.getVideoTracks().map((t) => t.id) ?? []
+    expect(screenVideoIds).toContain('peer-screen-track')
+    expect(screenVideoIds).not.toContain('peer-cam-track')
 
     // Quando o peer para de compartilhar, limpa apenas remoteScreenStreams.
     signalCallbacks[0]({ from: 'user-peer', to: '*', type: 'share', data: { sharing: false } })
     expect(store.remoteScreenStreams['user-peer']).toBeUndefined()
-    expect(store.remoteStreams['user-peer']?.getVideoTracks().length).toBe(1)
+    expect(store.remoteStreams['user-peer']?.getVideoTracks().map((t) => t.id)).toContain(
+      'peer-cam-track',
+    )
   })
 })

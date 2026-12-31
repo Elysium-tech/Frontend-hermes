@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useEventListener, useIntervalFn } from '@vueuse/core'
 import {
   ArrowLeft,
@@ -20,6 +20,8 @@ import {
   PictureInPicture2,
   Video,
   VideoOff,
+  Volume2,
+  VolumeX,
 } from '@lucide/vue'
 import Avatar from '@/shared/components/ui/Avatar.vue'
 import Button from '@/shared/components/ui/Button.vue'
@@ -28,6 +30,9 @@ import RemotePeerTile from '@/features/calls/components/RemotePeerTile.vue'
 import StreamVideo from '@/features/calls/components/StreamVideo.vue'
 import CallChat from '@/features/calls/components/CallChat.vue'
 import { useCallPip } from '@/features/calls/services/useCallPip'
+import CallAudioMixer from '@/features/calls/components/CallAudioMixer.vue'
+import { vTooltip } from '@/shared/components/ui/tooltip'
+import { toggleUiSounds, uiSoundsEnabled } from '@/shared/services/sound-effects'
 import { useCallStore } from '@/features/calls/state/useCallStore'
 import { useAuthStore } from '@/features/auth/state/useAuthStore'
 import { useMembersStore } from '@/features/members/state/useMembersStore'
@@ -62,6 +67,12 @@ const focusedVideoRef = ref<InstanceType<typeof StreamVideo> | null>(null)
 const localVideoRef = ref<InstanceType<typeof StreamVideo> | null>(null)
 
 const { canUsePip, isPipOpen, pipContainer, togglePip, closePip } = useCallPip()
+
+const soundsOn = computed(() => uiSoundsEnabled.value)
+
+function onToggleSounds() {
+  toggleUiSounds()
+}
 
 const isDock = computed(() => props.mode === 'dock')
 const displayName = computed(() => auth.displayName || 'Você')
@@ -150,6 +161,71 @@ const focusedCameraStream = computed<MediaStream | null>(() => {
   return stream?.getVideoTracks().length ? stream : null
 })
 const focusedName = computed(() => nameOf(focusedUserId.value ?? ''))
+const focusedIsRemote = computed(
+  () => Boolean(focusedUserId.value) && focusedUserId.value !== call.selfId,
+)
+const focusedHasPresentationAudio = computed(() =>
+  Boolean(focusedUserId.value && call.hasPresentationAudio(focusedUserId.value)),
+)
+const focusedAudioPref = computed(() =>
+  focusedUserId.value ? call.audioPref(focusedUserId.value) : null,
+)
+const focusedPresentationMuted = computed(
+  () =>
+    Boolean(focusedAudioPref.value?.presentationMuted) ||
+    (focusedAudioPref.value?.presentationVolume ?? 1) <= 0,
+)
+const screenHasAudio = computed(() => Boolean(call.screenStream?.getAudioTracks().length))
+const unreadLabel = computed(() =>
+  call.callChatUnread > 99 ? '99+' : String(call.callChatUnread),
+)
+
+let noticeTimer: ReturnType<typeof setTimeout> | null = null
+watch(
+  () => call.callChatNotice,
+  (notice) => {
+    if (noticeTimer) {
+      clearTimeout(noticeTimer)
+      noticeTimer = null
+    }
+    if (!notice) return
+    noticeTimer = setTimeout(() => {
+      call.dismissCallChatNotice()
+      noticeTimer = null
+    }, 5000)
+  },
+)
+
+function noticePreview(notice: { content: string; audioUrl?: string | null }): string {
+  const text = notice.content?.trim()
+  if (text) return text.length > 80 ? `${text.slice(0, 80)}…` : text
+  return notice.audioUrl ? 'Mensagem de áudio' : 'Nova mensagem'
+}
+
+function toggleChat() {
+  showChat.value = !showChat.value
+}
+
+function openChatFromNotice() {
+  showChat.value = true
+  call.markCallChatRead()
+}
+
+function onFocusedPresentationVolume(event: Event) {
+  const id = focusedUserId.value
+  if (!id) return
+  const value = Number((event.target as HTMLInputElement).value)
+  if (!Number.isFinite(value)) return
+  call.setUserVolume(id, 'presentation', value / 100)
+}
+
+watch(
+  [showChat, collapsed, isDock],
+  ([open, isCollapsed, dock]) => {
+    call.setCallChatOpen(open && (!dock || !isCollapsed))
+  },
+  { immediate: true },
+)
 
 const pipPresenterId = computed(
   () =>
@@ -201,6 +277,7 @@ watch(
       focusedUserId.value = null
       collapsed.value = false
       closePip()
+      showChat.value = false
     }
   },
 )
@@ -253,6 +330,11 @@ onMounted(() => {
   if (!members.groups.length) void members.load(props.channelId)
   void call.loadGuildParticipants(props.guildId)
 })
+
+onBeforeUnmount(() => {
+  if (noticeTimer) clearTimeout(noticeTimer)
+  call.setCallChatOpen(false)
+})
 </script>
 
 <template>
@@ -277,7 +359,7 @@ onMounted(() => {
           type="button"
           class="focus-brand flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-neutral-300 transition hover:bg-white/10 hover:text-white"
           aria-label="Voltar ao servidor"
-          title="Voltar ao servidor"
+          v-tooltip="'Voltar ao servidor'"
           @click="handleMinimize"
         >
           <ArrowLeft class="h-5 w-5" />
@@ -336,21 +418,48 @@ onMounted(() => {
         <button
           v-if="call.phase === 'active'"
           type="button"
-          class="focus-brand flex h-8 w-8 items-center justify-center rounded-lg text-neutral-300 transition hover:bg-white/10 hover:text-white"
-          :class="showChat && 'bg-white/10 text-white'"
-          :aria-label="showChat ? 'Fechar chat da chamada' : 'Abrir chat da chamada'"
-          :aria-pressed="showChat"
-          title="Chat da chamada"
-          @click="showChat = !showChat"
+          class="focus-brand flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg transition hover:bg-white/10 hover:text-white"
+          :class="soundsOn ? 'text-neutral-300' : 'text-neutral-500'"
+          :aria-label="soundsOn ? 'Desativar sons da chamada' : 'Ativar sons da chamada'"
+          :aria-pressed="soundsOn"
+          v-tooltip="soundsOn ? 'Desativar sons da chamada' : 'Ativar sons da chamada'"
+          @click="onToggleSounds"
         >
-          <MessageSquare class="h-4 w-4" />
+          <Volume2 v-if="soundsOn" class="h-4 w-4" />
+          <VolumeX v-else class="h-4 w-4" />
         </button>
+        <span v-if="call.phase === 'active'" class="relative inline-flex">
+          <button
+            type="button"
+            class="focus-brand flex h-8 w-8 items-center justify-center rounded-lg text-neutral-300 transition hover:bg-white/10 hover:text-white"
+            :class="showChat && 'bg-white/10 text-white'"
+            :aria-label="
+              showChat
+                ? 'Fechar chat da chamada'
+                : call.callChatUnread > 0
+                  ? `Abrir chat da chamada (${call.callChatUnread} não ${call.callChatUnread === 1 ? 'lida' : 'lidas'})`
+                  : 'Abrir chat da chamada'
+            "
+            :aria-pressed="showChat"
+            v-tooltip="'Chat da chamada'"
+            @click="toggleChat"
+          >
+            <MessageSquare class="h-4 w-4" />
+          </button>
+          <span
+            v-if="call.callChatUnread > 0"
+            class="pointer-events-none absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-emerald-400 px-1 text-[10px] leading-none font-bold text-neutral-950"
+            aria-hidden="true"
+          >
+            {{ unreadLabel }}
+          </span>
+        </span>
         <button
           v-if="isDock"
           type="button"
           class="focus-brand flex h-8 w-8 items-center justify-center rounded-lg text-neutral-300 transition hover:bg-white/10 hover:text-white"
           aria-label="Expandir chamada"
-          title="Expandir chamada"
+          v-tooltip="'Expandir chamada'"
           @click="emit('expand')"
         >
           <Maximize2 class="h-4 w-4" />
@@ -360,7 +469,7 @@ onMounted(() => {
           type="button"
           class="focus-brand flex h-8 w-8 items-center justify-center rounded-lg text-neutral-300 transition hover:bg-white/10 hover:text-white"
           :aria-label="collapsed ? 'Expandir painel' : 'Recolher painel'"
-          :title="collapsed ? 'Expandir painel' : 'Recolher painel'"
+          v-tooltip="collapsed ? 'Expandir painel' : 'Recolher painel'"
           @click="collapsed = !collapsed"
         >
           <ChevronUp v-if="collapsed" class="h-4 w-4" />
@@ -549,7 +658,7 @@ onMounted(() => {
                 type="button"
                 class="focus-brand absolute top-2 right-2 flex h-8 w-8 items-center justify-center rounded-lg bg-black/60 text-white transition hover:bg-black/80"
                 aria-label="Ver sua tela em tela cheia"
-                title="Focar sua tela"
+                v-tooltip="'Focar sua tela'"
                 @click="focusedUserId = call.selfId"
               >
                 <Maximize2 class="h-4 w-4" />
@@ -584,6 +693,13 @@ onMounted(() => {
 
           <p v-if="!remoteParticipants.length" class="text-center text-xs text-neutral-400">
             Você é a primeira pessoa na chamada. Compartilhe o link do canal para chamar alguém.
+          </p>
+          <p
+            v-if="call.sharing && !screenHasAudio"
+            class="max-w-md text-center text-[11px] leading-snug text-amber-300/90"
+          >
+            Compartilhando sem áudio. Ao compartilhar, escolha uma aba e marque
+            “Compartilhar áudio da aba”.
           </p>
           <p v-if="call.mediaError" class="text-center text-sm text-amber-300">
             {{ call.mediaError }}
@@ -631,7 +747,7 @@ onMounted(() => {
     >
       <button
         type="button"
-        class="focus-brand flex items-center justify-center rounded-full transition"
+        class="focus-brand flex cursor-pointer items-center justify-center rounded-full bg-white/10 transition hover:bg-white/20"
         :class="[
           isDock ? 'h-10 w-10' : 'h-12 w-12',
           call.micOn
@@ -640,7 +756,7 @@ onMounted(() => {
         ]"
         :aria-label="call.micOn ? 'Desligar microfone' : 'Ligar microfone'"
         :aria-pressed="call.micOn"
-        :title="call.micOn ? 'Desligar microfone' : 'Ligar microfone'"
+        v-tooltip="call.micOn ? 'Desligar microfone' : 'Ligar microfone'"
         @click="call.toggleMic()"
       >
         <MicOff v-if="!call.micOn" class="h-5 w-5" />
@@ -648,7 +764,7 @@ onMounted(() => {
       </button>
       <button
         type="button"
-        class="focus-brand flex items-center justify-center rounded-full transition"
+        class="focus-brand flex cursor-pointer items-center justify-center rounded-full bg-white/10 transition hover:bg-white/20"
         :class="[
           isDock ? 'h-10 w-10' : 'h-12 w-12',
           call.camOn
@@ -657,7 +773,7 @@ onMounted(() => {
         ]"
         :aria-label="call.camOn ? 'Desligar câmera' : 'Ligar câmera'"
         :aria-pressed="call.camOn"
-        :title="call.camOn ? 'Desligar câmera' : 'Ligar câmera'"
+        v-tooltip="call.camOn ? 'Desligar câmera' : 'Ligar câmera'"
         @click="call.toggleCam()"
       >
         <VideoOff v-if="!call.camOn" class="h-5 w-5" />
@@ -666,11 +782,11 @@ onMounted(() => {
       <button
         v-if="canShareScreen"
         type="button"
-        class="focus-brand flex items-center justify-center rounded-full bg-white/10 transition hover:bg-white/20"
+        class="focus-brand flex cursor-pointer items-center justify-center rounded-full bg-white/10 transition hover:bg-white/20"
         :class="[isDock ? 'h-10 w-10' : 'h-12 w-12', call.sharing && 'bg-emerald-500/20 text-emerald-400']"
         :aria-label="call.sharing ? 'Parar compartilhamento de tela' : 'Compartilhar tela'"
         :aria-pressed="call.sharing"
-        :title="call.sharing ? 'Parar compartilhamento' : 'Compartilhar tela'"
+        v-tooltip="call.sharing ? 'Parar compartilhamento' : 'Compartilhar tela'"
         @click="call.sharing ? call.stopScreenShare() : call.startScreenShare()"
       >
         <MonitorOff v-if="call.sharing" class="h-5 w-5" />
@@ -678,15 +794,43 @@ onMounted(() => {
       </button>
       <button
         type="button"
-        class="focus-brand flex items-center justify-center rounded-full bg-red-500 text-white transition hover:bg-red-600"
+        class="focus-brand flex cursor-pointer items-center justify-center rounded-full bg-red-500 text-white transition hover:bg-red-600"
         :class="isDock ? 'h-10 w-10' : 'h-12 w-12'"
         aria-label="Encerrar chamada"
-        title="Encerrar chamada"
+        v-tooltip="'Encerrar chamada'"
         @click="handleEnd"
       >
         <PhoneOff class="h-5 w-5" />
       </button>
     </footer>
+
+    <CallAudioMixer v-if="call.phase === 'active'" />
+
+    <button
+      v-if="call.phase === 'active' && !showChat && call.callChatNotice"
+      type="button"
+      class="focus-brand absolute right-4 bottom-20 z-30 flex max-w-[min(20rem,calc(100vw-2rem))] items-center gap-2 rounded-xl border border-emerald-400/30 bg-neutral-900/95 px-3 py-2 text-left text-white shadow-2xl backdrop-blur transition hover:border-emerald-400/60"
+      aria-label="Abrir chat da chamada com a nova mensagem"
+      @click="openChatFromNotice"
+    >
+      <span class="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-300">
+        <MessageSquare class="h-4 w-4" />
+        <span
+          v-if="call.callChatUnread > 0"
+          class="absolute -top-1.5 -right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-emerald-400 px-1 text-[9px] leading-none font-bold text-neutral-950"
+        >
+          {{ unreadLabel }}
+        </span>
+      </span>
+      <span class="min-w-0">
+        <span class="block truncate text-[11px] font-semibold text-emerald-300">
+          Nova mensagem de {{ call.callChatNotice.displayName || call.callChatNotice.username || 'participante' }}
+        </span>
+        <span class="block truncate text-xs text-neutral-200">
+          {{ noticePreview(call.callChatNotice) }}
+        </span>
+      </span>
+    </button>
 
     <Teleport to="body">
       <div
@@ -703,13 +847,49 @@ onMounted(() => {
               </span>
             </p>
           </div>
-          <div class="flex shrink-0 items-center gap-1.5">
+          <div class="flex shrink-0 items-center gap-2">
+            <div
+              v-if="focusedIsRemote && focusedHasPresentationAudio && focusedAudioPref"
+              class="flex items-center gap-2 rounded-lg bg-white/5 px-2 py-1"
+            >
+              <button
+                type="button"
+                class="focus-brand flex h-7 w-7 items-center justify-center rounded-md text-neutral-300 hover:bg-white/10 hover:text-white"
+                :aria-label="
+                  focusedPresentationMuted
+                    ? `Reativar áudio da apresentação de ${focusedName}`
+                    : `Silenciar áudio da apresentação de ${focusedName}`
+                "
+                v-tooltip="focusedPresentationMuted ? 'Reativar para mim' : 'Silenciar para mim'"
+                @click="focusedUserId && call.toggleUserMuted(focusedUserId, 'presentation')"
+              >
+                <VolumeX v-if="focusedPresentationMuted" class="h-4 w-4 text-red-300" />
+                <Volume2 v-else class="h-4 w-4" />
+              </button>
+              <input
+                type="range"
+                min="0"
+                max="100"
+                step="1"
+                :value="Math.round(focusedAudioPref.presentationVolume * 100)"
+                :aria-label="`Volume da apresentação de ${focusedName} (só para você)`"
+                class="w-24 cursor-pointer accent-emerald-400"
+                @input="onFocusedPresentationVolume"
+              />
+              <span class="w-8 text-right text-[10px] text-neutral-400 tabular-nums">
+                {{
+                  focusedPresentationMuted
+                    ? 'Mudo'
+                    : `${Math.round(focusedAudioPref.presentationVolume * 100)}%`
+                }}
+              </span>
+            </div>
             <button
               v-if="focusedCameraStream"
               type="button"
               class="focus-brand flex h-10 w-10 items-center justify-center rounded-lg text-neutral-300 transition hover:bg-white/10 hover:text-white"
               :aria-label="showFocusedFaceCam ? 'Ocultar câmera do apresentador' : 'Mostrar câmera do apresentador'"
-              :title="showFocusedFaceCam ? 'Ocultar câmera' : 'Mostrar câmera'"
+              v-tooltip="showFocusedFaceCam ? 'Ocultar câmera' : 'Mostrar câmera'"
               @click="showFocusedFaceCam = !showFocusedFaceCam"
             >
               <EyeOff v-if="showFocusedFaceCam" class="h-5 w-5" />
@@ -721,7 +901,7 @@ onMounted(() => {
               class="focus-brand flex h-10 w-10 items-center justify-center rounded-lg text-neutral-300 transition hover:bg-white/10 hover:text-white"
               :class="isPipOpen && 'bg-white/10 text-emerald-300'"
               :aria-label="isPipOpen ? 'Fechar miniplayer' : 'Abrir miniplayer sobreposto'"
-              :title="isPipOpen ? 'Fechar miniplayer' : 'Miniplayer sobreposto'"
+              v-tooltip="isPipOpen ? 'Fechar miniplayer' : 'Miniplayer sobreposto'"
               @click="handleTogglePip"
             >
               <PictureInPicture2 class="h-5 w-5" />
@@ -730,7 +910,7 @@ onMounted(() => {
               type="button"
               class="focus-brand flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-neutral-300 transition hover:bg-white/10 hover:text-white"
               aria-label="Sair da tela cheia"
-              title="Sair da tela cheia"
+              v-tooltip="'Sair da tela cheia'"
               @click="focusedUserId = null"
             >
               <Minimize2 class="h-5 w-5" />
@@ -742,7 +922,7 @@ onMounted(() => {
             v-if="focusedStream"
             ref="focusedVideoRef"
             :stream="focusedStream"
-            :muted="focusedUserId === call.selfId"
+            muted
             class="h-full w-full object-contain"
           />
           <p v-else class="text-sm text-neutral-400">Aguardando o compartilhamento de tela...</p>
