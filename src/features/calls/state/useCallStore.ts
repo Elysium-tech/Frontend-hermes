@@ -30,8 +30,11 @@ import {
 import { SpeakingDetector } from '@/features/calls/services/speaking'
 import {
   createNoiseSuppressionGraph,
+  DEFAULT_NOISE_SUPPRESSION_PRESET,
   isNoiseSuppressionSupported,
+  NOISE_SUPPRESSION_PRESETS,
   type NoiseSuppressionGraph,
+  type NoiseSuppressionPreset,
 } from '@/features/calls/services/noise-suppression'
 import {
   playNotificationSound,
@@ -72,6 +75,7 @@ type CallSignalData =
 const JOIN_TIMEOUT_MS = 12_000
 const AUDIO_PREFS_STORAGE_KEY = 'hermes:call:audio-prefs'
 const NOISE_SUPPRESSION_STORAGE_KEY = 'hermes:call:noise-suppression'
+const NOISE_PRESET_STORAGE_KEY = 'hermes:call:noise-suppression-preset'
 
 function loadNoiseSuppressionPreference(): boolean {
   if (typeof localStorage === 'undefined') return true
@@ -80,6 +84,18 @@ function loadNoiseSuppressionPreference(): boolean {
   } catch {
     return true
   }
+}
+
+function loadNoiseSuppressionPreset(): NoiseSuppressionPreset {
+  if (typeof localStorage === 'undefined') return DEFAULT_NOISE_SUPPRESSION_PRESET
+  try {
+    const stored = localStorage.getItem(NOISE_PRESET_STORAGE_KEY)
+    if (stored && stored in NOISE_SUPPRESSION_PRESETS) {
+      return stored as NoiseSuppressionPreset
+    }
+  } catch {
+  }
+  return DEFAULT_NOISE_SUPPRESSION_PRESET
 }
 const DEFAULT_AUDIO_PREFERENCE: CallAudioPreference = {
   micVolume: 1,
@@ -132,6 +148,7 @@ export const useCallStore = defineStore('call', () => {
   const rawLocalStream = shallowRef<MediaStream | null>(null)
   const screenStream = shallowRef<MediaStream | null>(null)
   const noiseSuppressionEnabled = ref(loadNoiseSuppressionPreference())
+  const noiseSuppressionPreset = ref<NoiseSuppressionPreset>(loadNoiseSuppressionPreset())
   const noiseSuppressionSupported = ref(isNoiseSuppressionSupported())
   const noiseSuppressionActive = ref(false)
   const micOn = ref(true)
@@ -821,6 +838,14 @@ export const useCallStore = defineStore('call', () => {
     }
   }
 
+  function persistNoiseSuppressionPreset() {
+    if (typeof localStorage === 'undefined') return
+    try {
+      localStorage.setItem(NOISE_PRESET_STORAGE_KEY, noiseSuppressionPreset.value)
+    } catch {
+    }
+  }
+
   function clearNoiseGraph() {
     noiseGraphRequest += 1
     noiseGraph?.destroy()
@@ -832,14 +857,17 @@ export const useCallStore = defineStore('call', () => {
     const raw = rawLocalStream.value
     if (!raw || !noiseSuppressionSupported.value) return null
     const requestId = ++noiseGraphRequest
-    const graph = await createNoiseSuppressionGraph(raw)
+    const graph = await createNoiseSuppressionGraph(
+      raw,
+      NOISE_SUPPRESSION_PRESETS[noiseSuppressionPreset.value],
+    )
     // Toggle/desligamento durante o carregamento assíncrono do WASM: descarta.
     if (requestId !== noiseGraphRequest || !noiseSuppressionEnabled.value) {
       graph?.destroy()
       return null
     }
     if (!graph) {
-      noiseSuppressionActive.value = false
+      noiseSuppressionActive.value = Boolean(noiseGraph)
       return null
     }
     noiseGraph?.destroy()
@@ -890,6 +918,22 @@ export const useCallStore = defineStore('call', () => {
 
   function toggleNoiseSuppression() {
     void setNoiseSuppressionEnabled(!noiseSuppressionEnabled.value)
+  }
+
+  async function setNoiseSuppressionPreset(preset: NoiseSuppressionPreset) {
+    if (!(preset in NOISE_SUPPRESSION_PRESETS) || noiseSuppressionPreset.value === preset) {
+      return
+    }
+    noiseSuppressionPreset.value = preset
+    persistNoiseSuppressionPreset()
+    if (!noiseSuppressionEnabled.value || !noiseSuppressionSupported.value) return
+    const raw = rawLocalStream.value
+    if (!raw) return
+    const graph = await createActiveNoiseGraph()
+    if (!graph || !noiseSuppressionEnabled.value) return
+    graph.processedTrack.enabled = micOn.value
+    localStream.value = graph.stream
+    await replaceOutgoingMic(graph.processedTrack)
   }
 
   function releaseMedia() {
@@ -1209,9 +1253,11 @@ export const useCallStore = defineStore('call', () => {
     micOn,
     camOn,
     noiseSuppressionEnabled,
+    noiseSuppressionPreset,
     noiseSuppressionSupported,
     noiseSuppressionActive,
     setNoiseSuppressionEnabled,
+    setNoiseSuppressionPreset,
     toggleNoiseSuppression,
     sharing,
     sharingPeers,

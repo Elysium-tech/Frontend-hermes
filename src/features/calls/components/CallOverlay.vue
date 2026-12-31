@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useEventListener, useIntervalFn } from '@vueuse/core'
+import { onClickOutside, useEventListener, useIntervalFn } from '@vueuse/core'
 import {
   ArrowLeft,
   AudioLines,
@@ -30,6 +30,7 @@ import CallAudioMixer from '@/features/calls/components/CallAudioMixer.vue'
 import { vTooltip } from '@/shared/components/ui/tooltip'
 import { playUiSound, toggleUiSounds, uiSoundsEnabled } from '@/shared/services/sound-effects'
 import { useCallStore } from '@/features/calls/state/useCallStore'
+import type { NoiseSuppressionPreset } from '@/features/calls/services/noise-suppression'
 import { useAuthStore } from '@/features/auth/state/useAuthStore'
 import { useMembersStore } from '@/features/members/state/useMembersStore'
 import { userColor } from '@/shared/utils/user-color'
@@ -58,16 +59,50 @@ const now = ref(Date.now())
 const showChat = ref(false)
 const collapsed = ref(false)
 const focusedUserId = ref<string | null>(null)
+const noisePanelOpen = ref(false)
+const noisePanelRef = ref<HTMLElement | null>(null)
 const soundsOn = computed(() => uiSoundsEnabled.value)
 
 const noiseSuppressionLabel = computed(() => {
   if (!call.noiseSuppressionSupported) {
     return 'Redução de ruído indisponível neste navegador'
   }
-  if (!call.noiseSuppressionEnabled) return 'Ativar redução de ruído (RNNoise)'
-  return call.noiseSuppressionActive
-    ? 'Desativar redução de ruído (RNNoise ativo)'
-    : 'Redução de ruído ligada — usando supressão nativa'
+  const state = !call.noiseSuppressionEnabled
+    ? 'desativada'
+    : call.noiseSuppressionActive
+      ? 'ativa (RNNoise)'
+      : 'ligada — usando supressão nativa'
+  return `Redução de ruído ${state} — abrir configurações`
+})
+
+const noisePresets: Array<{
+  id: NoiseSuppressionPreset
+  label: string
+  description: string
+}> = [
+  {
+    id: 'light',
+    label: 'Leve',
+    description: 'Corta menos o fundo e preserva mais nuances da voz.',
+  },
+  {
+    id: 'standard',
+    label: 'Padrão',
+    description: 'Equilíbrio recomendado entre voz e silêncio.',
+  },
+  {
+    id: 'strong',
+    label: 'Forte',
+    description: 'Corta mais o ruído — melhor para ambientes barulhentos.',
+  },
+]
+
+const activeNoisePreset = computed(
+  () => noisePresets.find((preset) => preset.id === call.noiseSuppressionPreset) ?? noisePresets[1],
+)
+
+onClickOutside(noisePanelRef, () => {
+  noisePanelOpen.value = false
 })
 
 function onToggleSounds() {
@@ -237,6 +272,7 @@ watch(
       focusedUserId.value = null
       collapsed.value = false
       showChat.value = false
+      noisePanelOpen.value = false
     }
   },
 )
@@ -256,6 +292,10 @@ watch(
 useEventListener(document, 'keydown', (event) => {
   if (event.key !== 'Escape') return
   if (document.querySelector('dialog[open]')) return
+  if (noisePanelOpen.value) {
+    noisePanelOpen.value = false
+    return
+  }
   if (focusedUserId.value) {
     focusedUserId.value = null
     return
@@ -720,28 +760,117 @@ onBeforeUnmount(() => {
           <Mic v-else key="on" class="h-5 w-5" />
         </Transition>
       </button>
-      <button
-        type="button"
-        class="focus-brand flex cursor-pointer items-center justify-center rounded-full transition-all duration-200 ease-out hover:scale-105 hover:bg-white/20 active:scale-90 disabled:cursor-not-allowed disabled:opacity-40"
-        :class="[
-          isDock ? 'h-10 w-10' : 'h-12 w-12',
-          call.noiseSuppressionEnabled && call.noiseSuppressionSupported
-            ? 'bg-emerald-500/20 text-emerald-400 shadow-[0_0_18px_-4px_rgba(52,211,153,0.55)]'
-            : 'bg-white/10',
-        ]"
-        :disabled="!call.noiseSuppressionSupported"
-        :aria-label="noiseSuppressionLabel"
-        :aria-pressed="Boolean(call.noiseSuppressionEnabled && call.noiseSuppressionSupported)"
-        v-tooltip="noiseSuppressionLabel"
-        @click="call.toggleNoiseSuppression()"
-      >
-        <Transition name="icon-pop" mode="out-in">
-          <AudioLines
-            :key="call.noiseSuppressionEnabled ? 'on' : 'off'"
-            class="h-5 w-5"
-          />
+      <div ref="noisePanelRef" class="relative">
+        <button
+          type="button"
+          class="focus-brand flex cursor-pointer items-center justify-center rounded-full transition-all duration-200 ease-out hover:scale-105 hover:bg-white/20 active:scale-90"
+          :class="[
+            isDock ? 'h-10 w-10' : 'h-12 w-12',
+            call.noiseSuppressionEnabled && call.noiseSuppressionSupported
+              ? 'bg-emerald-500/20 text-emerald-400 shadow-[0_0_18px_-4px_rgba(52,211,153,0.55)]'
+              : 'bg-white/10',
+            !call.noiseSuppressionSupported && 'opacity-50',
+            noisePanelOpen && 'ring-2 ring-white/25',
+          ]"
+          :aria-label="noiseSuppressionLabel"
+          aria-haspopup="dialog"
+          :aria-expanded="noisePanelOpen"
+          v-tooltip="noiseSuppressionLabel"
+          @click="noisePanelOpen = !noisePanelOpen"
+        >
+          <Transition name="icon-pop" mode="out-in">
+            <AudioLines
+              :key="call.noiseSuppressionEnabled ? 'on' : 'off'"
+              class="h-5 w-5"
+            />
+          </Transition>
+        </button>
+
+        <Transition name="call-popover">
+          <div
+            v-if="noisePanelOpen"
+            role="dialog"
+            aria-label="Configurações de redução de ruído"
+            class="absolute bottom-full left-1/2 z-50 mb-3 -ml-36 w-72 rounded-xl border border-white/10 bg-neutral-950/95 p-3 text-white shadow-2xl backdrop-blur"
+          >
+            <div class="flex items-start justify-between gap-3">
+              <div class="min-w-0">
+                <p class="text-xs font-semibold">Redução de ruído</p>
+                <p class="mt-0.5 text-[10px] leading-snug text-neutral-400">
+                  RNNoise processado 100% no seu dispositivo
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                :aria-checked="call.noiseSuppressionEnabled"
+                :disabled="!call.noiseSuppressionSupported"
+                :aria-label="
+                  call.noiseSuppressionEnabled
+                    ? 'Desativar redução de ruído'
+                    : 'Ativar redução de ruído'
+                "
+                class="relative mt-0.5 inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-40"
+                :class="
+                  call.noiseSuppressionEnabled && call.noiseSuppressionSupported
+                    ? 'bg-emerald-500'
+                    : 'bg-white/15'
+                "
+                @click="call.toggleNoiseSuppression()"
+              >
+                <span
+                  class="inline-block h-4 w-4 rounded-full bg-white shadow transition-transform duration-200 ease-out"
+                  :class="
+                    call.noiseSuppressionEnabled && call.noiseSuppressionSupported
+                      ? 'translate-x-[18px]'
+                      : 'translate-x-0.5'
+                  "
+                />
+              </button>
+            </div>
+
+            <fieldset
+              class="mt-3"
+              :disabled="!call.noiseSuppressionEnabled || !call.noiseSuppressionSupported"
+              :class="
+                (!call.noiseSuppressionEnabled || !call.noiseSuppressionSupported) &&
+                'opacity-50'
+              "
+            >
+              <legend class="text-[10px] font-bold tracking-wide text-neutral-400 uppercase">
+                Intensidade
+              </legend>
+              <div class="mt-1.5 grid grid-cols-3 gap-1 rounded-lg bg-white/5 p-1">
+                <button
+                  v-for="preset in noisePresets"
+                  :key="preset.id"
+                  type="button"
+                  class="rounded-md px-2 py-1.5 text-[11px] font-semibold transition-all duration-200 ease-out active:scale-95"
+                  :class="
+                    call.noiseSuppressionPreset === preset.id
+                      ? 'bg-emerald-500/20 text-emerald-300 shadow-[0_0_14px_-4px_rgba(52,211,153,0.6)]'
+                      : 'text-neutral-300 hover:bg-white/10'
+                  "
+                  :aria-pressed="call.noiseSuppressionPreset === preset.id"
+                  @click="call.setNoiseSuppressionPreset(preset.id)"
+                >
+                  {{ preset.label }}
+                </button>
+              </div>
+              <p class="mt-1.5 text-[10px] leading-snug text-neutral-400">
+                {{ activeNoisePreset.description }}
+              </p>
+            </fieldset>
+
+            <p
+              v-if="!call.noiseSuppressionSupported"
+              class="mt-2 text-[10px] leading-snug text-amber-300"
+            >
+              Seu navegador não suporta RNNoise; a supressão nativa do microfone continua ativa.
+            </p>
+          </div>
         </Transition>
-      </button>
+      </div>
       <button
         type="button"
         class="focus-brand flex cursor-pointer items-center justify-center rounded-full transition-all duration-200 ease-out hover:scale-105 hover:bg-white/20 active:scale-90"
@@ -947,13 +1076,29 @@ onBeforeUnmount(() => {
   transform: scale(0.94);
 }
 
+.call-popover-enter-active,
+.call-popover-leave-active {
+  transition:
+    opacity 180ms ease,
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: bottom center;
+}
+
+.call-popover-enter-from,
+.call-popover-leave-to {
+  opacity: 0;
+  transform: translateY(8px) scale(0.95);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .icon-pop-enter-active,
   .icon-pop-leave-active,
   .focus-overlay-enter-active,
   .focus-overlay-leave-active,
   .focus-overlay-enter-active .focus-stage,
-  .focus-overlay-leave-active .focus-stage {
+  .focus-overlay-leave-active .focus-stage,
+  .call-popover-enter-active,
+  .call-popover-leave-active {
     transition-duration: 1ms;
   }
 }

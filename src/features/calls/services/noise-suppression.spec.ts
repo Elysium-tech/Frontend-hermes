@@ -51,6 +51,7 @@ import {
   HIGH_PASS_FREQUENCY_HZ,
   isNoiseSuppressionSupported,
   NOISE_GATE_OPTIONS,
+  NOISE_SUPPRESSION_PRESETS,
 } from './noise-suppression'
 
 class FakeTrack {
@@ -171,6 +172,23 @@ describe('noise-suppression', () => {
     expect(currentContext.context.close).toHaveBeenCalledTimes(1)
     // A track original do microfone não é parada pelo grafo.
     expect(rawAudio.stopped).toBe(false)
+  })
+
+  it('applies custom preset options to the filter and noise gate', async () => {
+    const strong = NOISE_SUPPRESSION_PRESETS.strong
+    const raw = new FakeMediaStream([
+      new FakeTrack('audio', 'raw'),
+    ]) as unknown as MediaStream
+
+    const graph = await createNoiseSuppressionGraph(raw, strong)
+    expect(graph).not.toBeNull()
+    expect(currentContext.highPass.frequency.value).toBe(strong.highPassHz)
+    expect(mocks.gateInstances[0].options).toEqual({
+      maxChannels: 1,
+      openThreshold: strong.openThreshold,
+      closeThreshold: strong.closeThreshold,
+      holdMs: strong.holdMs,
+    })
   })
 
   it('returns null and closes the context when WASM loading fails', async () => {
