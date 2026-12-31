@@ -54,9 +54,9 @@ interface PeerEntry {
   pc: RTCPeerConnection
   pendingIce: RTCIceCandidateInit[]
   remoteReady: boolean
-  micTransceiver: RTCRtpTransceiver
-  videoTransceiver: RTCRtpTransceiver
-  screenAudioTransceiver: RTCRtpTransceiver
+  micTransceiver: RTCRtpTransceiver | null
+  videoTransceiver: RTCRtpTransceiver | null
+  screenAudioTransceiver: RTCRtpTransceiver | null
 }
 
 type CallSignalData =
@@ -486,18 +486,25 @@ export const useCallStore = defineStore('call', () => {
     track: MediaStreamTrack,
     transceiver?: RTCRtpTransceiver,
   ) {
-    const current = remoteStreams.value[userId] ?? new MediaStream()
-    if (!current.getTracks().some((item) => item.id === track.id)) {
-      current.addTrack(track)
+    const current = remoteStreams.value[userId]
+    const existingTracks = current ? current.getTracks() : []
+    if (!existingTracks.some((item) => item.id === track.id)) {
+      remoteStreams.value = {
+        ...remoteStreams.value,
+        [userId]: new MediaStream([...existingTracks, track]),
+      }
+    } else if (!current) {
+      remoteStreams.value = { ...remoteStreams.value, [userId]: new MediaStream([track]) }
     }
-    remoteStreams.value = { ...remoteStreams.value, [userId]: current }
 
     if (track.kind !== 'audio') return
     const currentAudio = remoteAudioTracks.value[userId] ?? {
       mic: null,
       presentation: null,
     }
-    const isPresentation = transceiver === entry.screenAudioTransceiver
+    const isPresentation = Boolean(
+      entry.screenAudioTransceiver && transceiver === entry.screenAudioTransceiver,
+    )
     const next: RemoteAudioTracks = {
       mic: isPresentation ? currentAudio.mic : track,
       presentation: isPresentation ? track : currentAudio.presentation,
@@ -512,34 +519,79 @@ export const useCallStore = defineStore('call', () => {
     })
   }
 
-  function ensurePeer(userId: string): PeerEntry {
-    const existing = peers.get(userId)
-    if (existing) return existing
-
-    const pc = createPeerConnection(iceServers.value)
+  function ensureLocalTransceivers(entry: PeerEntry) {
+    if (entry.micTransceiver && entry.videoTransceiver && entry.screenAudioTransceiver) return
     const stream = localStream.value
     const micTrack = stream?.getAudioTracks()[0] ?? null
     const videoTrack = stream?.getVideoTracks()[0] ?? null
     const screenAudioTrack = screenStream.value?.getAudioTracks()[0] ?? null
 
-    const micTransceiver = pc.addTransceiver(micTrack ?? 'audio', {
+    entry.micTransceiver = entry.pc.addTransceiver(micTrack ?? 'audio', {
       direction: 'sendrecv',
     })
-    const videoTransceiver = pc.addTransceiver(videoTrack ?? 'video', {
+    entry.videoTransceiver = entry.pc.addTransceiver(videoTrack ?? 'video', {
       direction: 'sendrecv',
     })
-    const screenAudioTransceiver = pc.addTransceiver(screenAudioTrack ?? 'audio', {
+    entry.screenAudioTransceiver = entry.pc.addTransceiver(screenAudioTrack ?? 'audio', {
       direction: 'sendrecv',
     })
+  }
 
+  async function bindAnswererTransceivers(entry: PeerEntry) {
+    const transceivers = entry.pc.getTransceivers()
+    const audioTransceivers = transceivers.filter(
+      (t) => t.receiver.track?.kind === 'audio' || t.sender.track?.kind === 'audio',
+    )
+    const videoTransceivers = transceivers.filter(
+      (t) => t.receiver.track?.kind === 'video' || t.sender.track?.kind === 'video',
+    )
+
+    entry.micTransceiver = audioTransceivers[0] ?? entry.micTransceiver
+    entry.screenAudioTransceiver = audioTransceivers[1] ?? entry.screenAudioTransceiver
+    entry.videoTransceiver = videoTransceivers[0] ?? entry.videoTransceiver
+
+    const stream = localStream.value
+    const micTrack = stream?.getAudioTracks()[0] ?? null
+    const videoTrack = sharing.value
+      ? (screenStream.value?.getVideoTracks()[0] ?? stream?.getVideoTracks()[0] ?? null)
+      : (stream?.getVideoTracks()[0] ?? null)
+    const screenAudioTrack = sharing.value
+      ? (screenStream.value?.getAudioTracks()[0] ?? null)
+      : null
+
+    const pairs: Array<[RTCRtpTransceiver | null, MediaStreamTrack | null]> = [
+      [entry.micTransceiver, micTrack],
+      [entry.videoTransceiver, videoTrack],
+      [entry.screenAudioTransceiver, screenAudioTrack],
+    ]
+    for (const [transceiver, track] of pairs) {
+      if (!transceiver) continue
+      if (transceiver.direction === 'recvonly' || transceiver.direction === 'inactive') {
+        transceiver.direction = 'sendrecv'
+      }
+      if (track) {
+        await transceiver.sender.replaceTrack(track).catch(() => undefined)
+      }
+    }
+  }
+
+  function ensurePeer(userId: string, createTransceivers = false): PeerEntry {
+    const existing = peers.get(userId)
+    if (existing) {
+      if (createTransceivers) ensureLocalTransceivers(existing)
+      return existing
+    }
+
+    const pc = createPeerConnection(iceServers.value)
     const entry: PeerEntry = {
       pc,
       pendingIce: [],
       remoteReady: false,
-      micTransceiver,
-      videoTransceiver,
-      screenAudioTransceiver,
+      micTransceiver: null,
+      videoTransceiver: null,
+      screenAudioTransceiver: null,
     }
+    if (createTransceivers) ensureLocalTransceivers(entry)
     peers.set(userId, entry)
 
     pc.onicecandidate = (event) => {
@@ -560,7 +612,7 @@ export const useCallStore = defineStore('call', () => {
   }
 
   async function createOffer(userId: string) {
-    const entry = ensurePeer(userId)
+    const entry = ensurePeer(userId, true)
     if (entry.pc.signalingState !== 'stable') return
     try {
       const offer = await entry.pc.createOffer()
@@ -574,7 +626,7 @@ export const useCallStore = defineStore('call', () => {
   async function handleOffer(from: string, data: unknown) {
     const description = data as RTCSessionDescriptionInit | null
     if (!description?.sdp) return
-    const entry = ensurePeer(from)
+    const entry = ensurePeer(from, false)
     const pc = entry.pc
     try {
       if (pc.signalingState === 'have-local-offer') {
@@ -587,6 +639,7 @@ export const useCallStore = defineStore('call', () => {
       await pc.setRemoteDescription(description)
       entry.remoteReady = true
       flushPendingIce(entry)
+      await bindAnswererTransceivers(entry)
       syncRemoteTracks(from, entry)
       const answer = await pc.createAnswer()
       await pc.setLocalDescription(answer)
@@ -922,6 +975,7 @@ export const useCallStore = defineStore('call', () => {
 
   async function replaceOutgoingVideo(track: MediaStreamTrack | null) {
     for (const [, entry] of peers.entries()) {
+      if (!entry.videoTransceiver) continue
       try {
         await entry.videoTransceiver.sender.replaceTrack(track)
       } catch {
@@ -931,6 +985,7 @@ export const useCallStore = defineStore('call', () => {
 
   async function replaceOutgoingScreenAudio(track: MediaStreamTrack | null) {
     for (const [, entry] of peers.entries()) {
+      if (!entry.screenAudioTransceiver) continue
       try {
         await entry.screenAudioTransceiver.sender.replaceTrack(track)
       } catch {
