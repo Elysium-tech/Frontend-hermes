@@ -1,6 +1,8 @@
-import { onBeforeUnmount, watch, type Ref } from 'vue'
+import { onBeforeUnmount, ref, watch, type Ref } from 'vue'
 import { useCallStore } from '@/features/calls/state/useCallStore'
 import { getAndroidNotificationsPlugin } from '@/features/notifications/services/platform-bridge'
+
+export const isNativePip = ref(false)
 
 export function useNativeCallNotification(options: {
   channelName: Ref<string>
@@ -15,6 +17,7 @@ export function useNativeCallNotification(options: {
 
   let active = false
   let listenerHandle: { remove: () => Promise<void> } | null = null
+  let pipListenerHandle: { remove: () => Promise<void> } | null = null
 
   if (typeof plugin.addListener === 'function') {
     void Promise.resolve(
@@ -39,6 +42,16 @@ export function useNativeCallNotification(options: {
         listenerHandle = handle ?? null
       })
       .catch(() => undefined)
+
+    void Promise.resolve(
+      plugin.addListener('pipModeChanged', (data) => {
+        isNativePip.value = Boolean(data?.inPip)
+      }),
+    )
+      .then((handle) => {
+        pipListenerHandle = handle ?? null
+      })
+      .catch(() => undefined)
   }
 
   const stopWatch = watch(
@@ -59,6 +72,7 @@ export function useNativeCallNotification(options: {
         }
       } else if (active) {
         active = false
+        isNativePip.value = false
         void plugin.stopCallForeground?.()
       }
     },
@@ -68,6 +82,8 @@ export function useNativeCallNotification(options: {
   onBeforeUnmount(() => {
     stopWatch()
     void listenerHandle?.remove()
+    void pipListenerHandle?.remove()
+    isNativePip.value = false
     if (active) {
       active = false
       void plugin.stopCallForeground?.()
