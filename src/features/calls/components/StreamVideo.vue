@@ -17,6 +17,8 @@ function syncStream() {
 
 onMounted(syncStream)
 watch(() => props.stream, syncStream)
+
+defineExpose({ videoEl })
 </script>
 
 <template>

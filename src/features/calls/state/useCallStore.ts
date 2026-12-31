@@ -35,9 +35,15 @@ interface PeerEntry {
   pc: RTCPeerConnection
   pendingIce: RTCIceCandidateInit[]
   remoteReady: boolean
+  camSender: RTCRtpSender | null
+  screenSender: RTCRtpSender | null
+  screenAudioSender: RTCRtpSender | null
 }
 
-type CallSignalData = { sharing?: boolean; reply?: boolean; joined?: boolean } | null | undefined
+type CallSignalData =
+  | { sharing?: boolean; screenTrackId?: string; reply?: boolean; joined?: boolean }
+  | null
+  | undefined
 
 const JOIN_TIMEOUT_MS = 12_000
 
@@ -49,6 +55,7 @@ export const useCallStore = defineStore('call', () => {
   const participants = ref<string[]>([])
   const participantsByChannel = ref<Record<string, CallParticipant[]>>({})
   const remoteStreams = ref<Record<string, MediaStream>>({})
+  const remoteScreenStreams = ref<Record<string, MediaStream>>({})
   const localStream = shallowRef<MediaStream | null>(null)
   const screenStream = shallowRef<MediaStream | null>(null)
   const micOn = ref(true)
@@ -69,9 +76,12 @@ export const useCallStore = defineStore('call', () => {
   const remoteParticipants = computed(() =>
     participants.value.filter((id) => id !== selfId.value),
   )
+  const hasLocalCamera = computed(
+    () => Boolean(localStream.value?.getVideoTracks().length) && camOn.value,
+  )
   const hasLocalVideo = computed(() => {
     if (sharing.value && screenStream.value?.getVideoTracks().length) return true
-    return Boolean(localStream.value?.getVideoTracks().length) && camOn.value
+    return hasLocalCamera.value
   })
 
   // ICE de GET /rtc/ice (STUN/TURN) com fallback STUN público.
@@ -80,6 +90,7 @@ export const useCallStore = defineStore('call', () => {
   // RTCPeerConnection não pode ser reativo (Map reativo quebra o objeto nativo).
   const peers = new Map<string, PeerEntry>()
   const announcedTo = new Set<string>()
+  const remoteScreenTrackIds = new Map<string, string>()
   const detector = new SpeakingDetector()
   let unsubscribers: Array<() => void> = []
   let joinTimer: ReturnType<typeof setTimeout> | null = null
@@ -119,6 +130,12 @@ export const useCallStore = defineStore('call', () => {
       delete next[userId]
       remoteStreams.value = next
     }
+    if (remoteScreenStreams.value[userId]) {
+      const next = { ...remoteScreenStreams.value }
+      delete next[userId]
+      remoteScreenStreams.value = next
+    }
+    remoteScreenTrackIds.delete(userId)
     setPeerSharing(userId, false)
     detector.detach(userId)
     if (userId in speaking.value) {
@@ -277,40 +294,112 @@ export const useCallStore = defineStore('call', () => {
     })
   }
 
-  function syncRemoteTracks(userId: string, pc: RTCPeerConnection) {
-    // Garante que tracks de receivers sem msid (vídeo pré-negociado para
-    // screen share) também entrem no stream exibido no tile remoto.
-    const current = remoteStreams.value[userId] ?? new MediaStream()
-    pc.getReceivers().forEach((receiver) => {
-      const track = receiver.track
-      if (track && !current.getTracks().some((item) => item.id === track.id)) {
-        current.addTrack(track)
-      }
-    })
-    if (current.getTracks().length) {
-      remoteStreams.value = { ...remoteStreams.value, [userId]: current }
-    }
+  function isScreenTrack(
+    userId: string,
+    pc: RTCPeerConnection,
+    track: MediaStreamTrack,
+    transceiver?: RTCRtpTransceiver,
+  ): boolean {
+    if (track.kind !== 'video') return false
+    const knownId = remoteScreenTrackIds.get(userId)
+    if (knownId && knownId === track.id) return true
+    const videoTransceivers = pc
+      .getTransceivers()
+      .filter((item) => item.receiver.track?.kind === 'video')
+    const target = transceiver ?? videoTransceivers.find((item) => item.receiver.track?.id === track.id)
+    return Boolean(target && videoTransceivers.indexOf(target) >= 1)
   }
 
-  function ensurePeer(userId: string): PeerEntry {
+  function addRemoteTrack(
+    userId: string,
+    pc: RTCPeerConnection,
+    track: MediaStreamTrack,
+    transceiver?: RTCRtpTransceiver,
+  ) {
+    if (isScreenTrack(userId, pc, track, transceiver)) {
+      const camStream = remoteStreams.value[userId]
+      if (camStream?.getTracks().some((item) => item.id === track.id)) {
+        camStream.removeTrack(track)
+        remoteStreams.value = { ...remoteStreams.value, [userId]: camStream }
+      }
+      const screen = remoteScreenStreams.value[userId] ?? new MediaStream()
+      if (!screen.getTracks().some((item) => item.id === track.id)) {
+        screen.addTrack(track)
+      }
+      remoteScreenStreams.value = { ...remoteScreenStreams.value, [userId]: screen }
+      return
+    }
+
+    const current = remoteStreams.value[userId] ?? new MediaStream()
+    if (!current.getTracks().some((item) => item.id === track.id)) {
+      current.addTrack(track)
+    }
+    remoteStreams.value = { ...remoteStreams.value, [userId]: current }
+  }
+
+  function syncRemoteTracks(userId: string, pc: RTCPeerConnection) {
+    // Garante que tracks de receivers sem msid também entrem nos streams
+    // corretos (câmera/áudio em remoteStreams, tela em remoteScreenStreams).
+    pc.getReceivers().forEach((receiver) => {
+      if (receiver.track) addRemoteTrack(userId, pc, receiver.track)
+    })
+  }
+
+  function ensurePeer(userId: string, asAnswerer = false): PeerEntry {
     const existing = peers.get(userId)
     if (existing) return existing
 
     const pc = createPeerConnection(iceServers.value)
-    const entry: PeerEntry = { pc, pendingIce: [], remoteReady: false }
-    peers.set(userId, entry)
+    let camSender: RTCRtpSender | null = null
+    let screenSender: RTCRtpSender | null = null
+    let screenAudioSender: RTCRtpSender | null = null
 
-    const stream = localStream.value
-    const videoTrack = stream?.getVideoTracks()[0] ?? null
-    if (stream) {
-      stream.getAudioTracks().forEach((track) => pc.addTrack(track, stream))
-      if (videoTrack) pc.addTrack(videoTrack, stream)
+    if (!asAnswerer) {
+      const stream = localStream.value
+      const audioTrack = stream?.getAudioTracks()[0] ?? null
+      const videoTrack = stream?.getVideoTracks()[0] ?? null
+
+      if (stream && audioTrack) {
+        pc.addTrack(audioTrack, stream)
+      } else {
+        pc.addTransceiver('audio', { direction: 'sendrecv' })
+      }
+
+      // Áudio 1: dedicado ao áudio da tela compartilhada.
+      screenAudioSender = pc.addTransceiver('audio', { direction: 'sendrecv' }).sender
+      const activeScreenAudio = sharing.value
+        ? (screenStream.value?.getAudioTracks()[0] ?? null)
+        : null
+      if (activeScreenAudio) {
+        void screenAudioSender.replaceTrack(activeScreenAudio).catch(() => undefined)
+      }
+
+      if (stream && videoTrack) {
+        camSender = pc.addTrack(videoTrack, stream)
+      } else {
+        // Vídeo 0: câmera (mantém ordem determinística dos m-lines).
+        camSender = pc.addTransceiver('video', { direction: 'sendrecv' }).sender
+      }
+
+      // Vídeo 1: dedicado para compartilhamento de tela simultâneo.
+      screenSender = pc.addTransceiver('video', { direction: 'sendrecv' }).sender
+      const activeScreenTrack = sharing.value
+        ? (screenStream.value?.getVideoTracks()[0] ?? null)
+        : null
+      if (activeScreenTrack) {
+        void screenSender.replaceTrack(activeScreenTrack).catch(() => undefined)
+      }
     }
-    if (!videoTrack) {
-      // Modo áudio-only: pré-negocia um m-line de vídeo com sender vazio para
-      // o screen share usar replaceTrack sem renegociar a conexão.
-      pc.addTransceiver('video', { direction: 'sendrecv' })
+
+    const entry: PeerEntry = {
+      pc,
+      pendingIce: [],
+      remoteReady: false,
+      camSender,
+      screenSender,
+      screenAudioSender,
     }
+    peers.set(userId, entry)
 
     pc.onicecandidate = (event) => {
       if (event.candidate) {
@@ -319,12 +408,7 @@ export const useCallStore = defineStore('call', () => {
     }
 
     pc.ontrack = (event) => {
-      // Acumula tracks por peer: addTransceiver sem msid chega sem event.streams.
-      const current = remoteStreams.value[userId] ?? new MediaStream()
-      if (!current.getTracks().some((track) => track.id === event.track.id)) {
-        current.addTrack(event.track)
-      }
-      remoteStreams.value = { ...remoteStreams.value, [userId]: current }
+      addRemoteTrack(userId, pc, event.track, event.transceiver)
     }
 
     pc.onconnectionstatechange = () => {
@@ -332,6 +416,49 @@ export const useCallStore = defineStore('call', () => {
     }
 
     return entry
+  }
+
+  async function bindAnswererTransceivers(entry: PeerEntry) {
+    const transceivers = entry.pc.getTransceivers()
+    const audioTransceivers = transceivers.filter((t) => t.receiver.track?.kind === 'audio')
+    const videoTransceivers = transceivers.filter((t) => t.receiver.track?.kind === 'video')
+
+    const localAudio = localStream.value?.getAudioTracks()[0] ?? null
+    const localCam = localStream.value?.getVideoTracks()[0] ?? null
+    const activeScreenVideo = sharing.value
+      ? (screenStream.value?.getVideoTracks()[0] ?? null)
+      : null
+    const activeScreenAudio = sharing.value
+      ? (screenStream.value?.getAudioTracks()[0] ?? null)
+      : null
+
+    if (audioTransceivers[0]) {
+      audioTransceivers[0].direction = 'sendrecv'
+      if (localAudio) {
+        await audioTransceivers[0].sender.replaceTrack(localAudio).catch(() => undefined)
+      }
+    }
+    if (audioTransceivers[1]) {
+      audioTransceivers[1].direction = 'sendrecv'
+      entry.screenAudioSender = audioTransceivers[1].sender
+      if (activeScreenAudio) {
+        await entry.screenAudioSender.replaceTrack(activeScreenAudio).catch(() => undefined)
+      }
+    }
+    if (videoTransceivers[0]) {
+      videoTransceivers[0].direction = 'sendrecv'
+      entry.camSender = videoTransceivers[0].sender
+      if (localCam) {
+        await entry.camSender.replaceTrack(localCam).catch(() => undefined)
+      }
+    }
+    if (videoTransceivers[1]) {
+      videoTransceivers[1].direction = 'sendrecv'
+      entry.screenSender = videoTransceivers[1].sender
+      if (activeScreenVideo) {
+        await entry.screenSender.replaceTrack(activeScreenVideo).catch(() => undefined)
+      }
+    }
   }
 
   async function createOffer(userId: string) {
@@ -349,7 +476,7 @@ export const useCallStore = defineStore('call', () => {
   async function handleOffer(from: string, data: unknown) {
     const description = data as RTCSessionDescriptionInit | null
     if (!description?.sdp) return
-    const entry = ensurePeer(from)
+    const entry = ensurePeer(from, true)
     const pc = entry.pc
     try {
       if (pc.signalingState === 'have-local-offer') {
@@ -360,6 +487,7 @@ export const useCallStore = defineStore('call', () => {
         return
       }
       await pc.setRemoteDescription(description)
+      await bindAnswererTransceivers(entry)
       entry.remoteReady = true
       flushPendingIce(entry)
       syncRemoteTracks(from, pc)
@@ -401,23 +529,45 @@ export const useCallStore = defineStore('call', () => {
     }
   }
 
+  function applyRemoteShareState(userId: string, data: CallSignalData) {
+    if (typeof data?.sharing !== 'boolean') return
+    if (data.sharing && data.screenTrackId) {
+      remoteScreenTrackIds.set(userId, data.screenTrackId)
+      const entry = peers.get(userId)
+      if (entry) syncRemoteTracks(userId, entry.pc)
+    } else if (!data.sharing) {
+      remoteScreenTrackIds.delete(userId)
+      if (remoteScreenStreams.value[userId]) {
+        const next = { ...remoteScreenStreams.value }
+        delete next[userId]
+        remoteScreenStreams.value = next
+      }
+    }
+    setPeerSharing(userId, data.sharing)
+  }
+
   function handleAnnounce(from: string, data: CallSignalData) {
     addParticipant(from)
     ensurePeer(from)
-    if (typeof data?.sharing === 'boolean') setPeerSharing(from, data.sharing)
+    applyRemoteShareState(from, data)
     // Responde uma única vez para o recém-chegado descobrir os peers existentes.
     if (!announcedTo.has(from)) {
       announcedTo.add(from)
-      sendSignal(from, CallSignalType.announce, { reply: true, sharing: sharing.value })
+      const screenTrackId = sharing.value
+        ? screenStream.value?.getVideoTracks()[0]?.id
+        : undefined
+      sendSignal(from, CallSignalType.announce, {
+        reply: true,
+        sharing: sharing.value,
+        ...(screenTrackId ? { screenTrackId } : {}),
+      })
     }
     // Regra determinística anti-glare: só o maior userId inicia a oferta.
     if (selfId.value && selfId.value > from) void createOffer(from)
   }
 
   function handleShare(from: string, data: CallSignalData) {
-    if (typeof data?.sharing === 'boolean') {
-      setPeerSharing(from, data.sharing)
-    }
+    applyRemoteShareState(from, data)
   }
 
   function handleSignal(payload: CallSignalPayload) {
@@ -490,6 +640,8 @@ export const useCallStore = defineStore('call', () => {
     })
     peers.clear()
     remoteStreams.value = {}
+    remoteScreenStreams.value = {}
+    remoteScreenTrackIds.clear()
   }
 
   function releaseMedia() {
@@ -665,59 +817,61 @@ export const useCallStore = defineStore('call', () => {
     setTrackEnabled(localStream.value, 'video', camOn.value)
   }
 
-  function findVideoSender(pc: RTCPeerConnection): RTCRtpSender | null {
-    const transceiver = pc.getTransceivers().find(
-      (item) => item.receiver.track?.kind === 'video',
-    )
-    if (transceiver?.sender) return transceiver.sender
-    return pc.getSenders().find((item) => item.track?.kind === 'video') ?? null
-  }
-
-  async function replaceOutgoingVideo(track: MediaStreamTrack | null) {
+  async function replaceOutgoingScreen(
+    videoTrack: MediaStreamTrack | null,
+    audioTrack: MediaStreamTrack | null,
+  ) {
     for (const [userId, entry] of peers.entries()) {
-      let sender = findVideoSender(entry.pc)
-      if (!sender) {
-        if (!track) continue
-        // Defensivo (conexão antiga sem m-line de vídeo): cria o sender e
-        // renegocia para o peer receber a nova faixa.
+      let sender = entry.screenSender
+      if (!sender && videoTrack) {
         const stream = screenStream.value
-        const transceiver = entry.pc.addTransceiver(track, {
+        const transceiver = entry.pc.addTransceiver(videoTrack, {
           direction: 'sendonly',
           ...(stream ? { streams: [stream] } : {}),
         })
         sender = transceiver.sender
+        entry.screenSender = sender
         await createOffer(userId)
-        continue
+      } else if (sender) {
+        await sender.replaceTrack(videoTrack).catch(() => undefined)
       }
-      try {
-        await sender.replaceTrack(track)
-      } catch {
-        // Sender removido/negociação em andamento: ignora.
+
+      if (entry.screenAudioSender) {
+        await entry.screenAudioSender.replaceTrack(audioTrack).catch(() => undefined)
       }
     }
   }
 
   async function startScreenShare() {
     if (sharing.value) return
+    mediaError.value = ''
     try {
       screenStream.value = await requestDisplayMedia()
     } catch (err) {
-      mediaError.value =
-        err instanceof Error ? err.message : 'Não foi possível compartilhar a tela.'
+      if (err instanceof Error && err.name === 'MediaPermissionError') {
+        // Cancelar o seletor de tela no navegador dispara NotAllowedError; não exibir como erro de microfone/câmera.
+        if ((err as { code?: string }).code !== 'denied') {
+          mediaError.value = err.message
+        }
+      } else {
+        mediaError.value =
+          err instanceof Error ? err.message : 'Não foi possível compartilhar a tela.'
+      }
       return
     }
-    const track = screenStream.value.getVideoTracks()[0]
-    if (!track) {
+    const videoTrack = screenStream.value.getVideoTracks()[0]
+    if (!videoTrack) {
       stopStream(screenStream.value)
       screenStream.value = null
       return
     }
+    const audioTrack = screenStream.value.getAudioTracks()[0] ?? null
     sharing.value = true
-    track.addEventListener('ended', () => {
+    videoTrack.addEventListener('ended', () => {
       void stopScreenShare()
     })
-    await replaceOutgoingVideo(track)
-    sendSignal('*', CallSignalType.share, { sharing: true })
+    await replaceOutgoingScreen(videoTrack, audioTrack)
+    sendSignal('*', CallSignalType.share, { sharing: true, screenTrackId: videoTrack.id })
   }
 
   async function stopScreenShare() {
@@ -726,8 +880,7 @@ export const useCallStore = defineStore('call', () => {
     screenStream.value = null
     sharing.value = false
     sendSignal('*', CallSignalType.share, { sharing: false })
-    const cameraTrack = localStream.value?.getVideoTracks()[0] ?? null
-    await replaceOutgoingVideo(cameraTrack)
+    await replaceOutgoingScreen(null, null)
   }
 
   return {
@@ -738,6 +891,7 @@ export const useCallStore = defineStore('call', () => {
     participants,
     participantsByChannel,
     remoteStreams,
+    remoteScreenStreams,
     localStream,
     screenStream,
     micOn,
@@ -754,6 +908,7 @@ export const useCallStore = defineStore('call', () => {
     isActive,
     isBusy,
     remoteParticipants,
+    hasLocalCamera,
     hasLocalVideo,
     participantsForChannel,
     participantInfo,

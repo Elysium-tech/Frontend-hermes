@@ -5,6 +5,8 @@ import {
   ArrowLeft,
   ChevronDown,
   ChevronUp,
+  Eye,
+  EyeOff,
   Loader2,
   Maximize2,
   MessageSquare,
@@ -15,14 +17,17 @@ import {
   MonitorUp,
   Phone,
   PhoneOff,
+  PictureInPicture2,
   Video,
   VideoOff,
 } from '@lucide/vue'
 import Avatar from '@/shared/components/ui/Avatar.vue'
 import Button from '@/shared/components/ui/Button.vue'
+import CallPipWindow from '@/features/calls/components/CallPipWindow.vue'
 import RemotePeerTile from '@/features/calls/components/RemotePeerTile.vue'
 import StreamVideo from '@/features/calls/components/StreamVideo.vue'
 import CallChat from '@/features/calls/components/CallChat.vue'
+import { useCallPip } from '@/features/calls/services/useCallPip'
 import { useCallStore } from '@/features/calls/state/useCallStore'
 import { useAuthStore } from '@/features/auth/state/useAuthStore'
 import { useMembersStore } from '@/features/members/state/useMembersStore'
@@ -52,6 +57,11 @@ const now = ref(Date.now())
 const showChat = ref(false)
 const collapsed = ref(false)
 const focusedUserId = ref<string | null>(null)
+const showFocusedFaceCam = ref(true)
+const focusedVideoRef = ref<InstanceType<typeof StreamVideo> | null>(null)
+const localVideoRef = ref<InstanceType<typeof StreamVideo> | null>(null)
+
+const { canUsePip, isPipOpen, pipContainer, togglePip, closePip } = useCallPip()
 
 const isDock = computed(() => props.mode === 'dock')
 const displayName = computed(() => auth.displayName || 'Você')
@@ -129,9 +139,56 @@ function nameOf(userId: string): string {
 const focusedStream = computed<MediaStream | null>(() => {
   const id = focusedUserId.value
   if (!id) return null
-  return id === call.selfId ? call.screenStream : (call.remoteStreams[id] ?? null)
+  if (id === call.selfId) return call.screenStream
+  return call.remoteScreenStreams[id] ?? call.remoteStreams[id] ?? null
+})
+const focusedCameraStream = computed<MediaStream | null>(() => {
+  const id = focusedUserId.value
+  if (!id) return null
+  if (id === call.selfId) return call.hasLocalCamera ? call.localStream : null
+  const stream = call.remoteStreams[id]
+  return stream?.getVideoTracks().length ? stream : null
 })
 const focusedName = computed(() => nameOf(focusedUserId.value ?? ''))
+
+const pipPresenterId = computed(
+  () =>
+    focusedUserId.value ||
+    remoteSharers.value[0] ||
+    (call.sharing ? call.selfId : '') ||
+    remoteParticipants.value[0] ||
+    call.selfId,
+)
+const pipIsScreenShare = computed(() => {
+  const id = pipPresenterId.value
+  if (!id) return false
+  return id === call.selfId ? call.sharing : call.isSharing(id)
+})
+const pipPrimaryStream = computed<MediaStream | null>(() => {
+  const id = pipPresenterId.value
+  if (!id) return null
+  if (pipIsScreenShare.value) {
+    return id === call.selfId
+      ? call.screenStream
+      : (call.remoteScreenStreams[id] ?? call.remoteStreams[id] ?? null)
+  }
+  return id === call.selfId ? call.localStream : (call.remoteStreams[id] ?? null)
+})
+const pipCameraStream = computed<MediaStream | null>(() => {
+  const id = pipPresenterId.value
+  if (!id) return null
+  return id === call.selfId ? call.localStream : (call.remoteStreams[id] ?? null)
+})
+
+function handleTogglePip() {
+  const fallbackEl = focusedVideoRef.value?.videoEl ?? localVideoRef.value?.videoEl ?? null
+  void togglePip(fallbackEl)
+}
+
+function handleReturnFromPip() {
+  closePip()
+  if (typeof window !== 'undefined') window.focus()
+}
 
 useIntervalFn(() => (now.value = Date.now()), 1000)
 
@@ -143,6 +200,7 @@ watch(
       startedAt.value = 0
       focusedUserId.value = null
       collapsed.value = false
+      closePip()
     }
   },
 )
@@ -263,6 +321,18 @@ onMounted(() => {
             · {{ participantCount }} {{ participantCount === 1 ? 'pessoa' : 'pessoas' }}
           </template>
         </span>
+        <button
+          v-if="call.phase === 'active' && canUsePip"
+          type="button"
+          class="focus-brand flex h-8 w-8 items-center justify-center rounded-lg text-neutral-300 transition hover:bg-white/10 hover:text-white"
+          :class="isPipOpen && 'bg-white/10 text-emerald-300'"
+          :aria-label="isPipOpen ? 'Fechar miniplayer' : 'Abrir miniplayer sobreposto'"
+          :aria-pressed="isPipOpen"
+          :title="isPipOpen ? 'Fechar miniplayer' : 'Miniplayer sobreposto'"
+          @click="handleTogglePip"
+        >
+          <PictureInPicture2 class="h-4 w-4" />
+        </button>
         <button
           v-if="call.phase === 'active'"
           type="button"
@@ -394,6 +464,20 @@ onMounted(() => {
           :class="isDock ? 'max-h-[50vh] px-2.5 py-2.5' : 'px-4 py-6 sm:px-6'"
         >
           <div
+            v-if="isPipOpen"
+            class="inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs text-emerald-200"
+          >
+            <PictureInPicture2 class="h-3.5 w-3.5 text-emerald-400" />
+            <span>Chamada em miniplayer sobreposto</span>
+            <button
+              type="button"
+              class="font-semibold text-emerald-300 underline underline-offset-2 hover:text-white"
+              @click="handleReturnFromPip"
+            >
+              Trazer de volta
+            </button>
+          </div>
+          <div
             class="grid w-full gap-3"
             :class="
               isDock
@@ -410,11 +494,25 @@ onMounted(() => {
               :class="call.isSpeaking(call.selfId) ? 'ring-2 ring-emerald-400' : 'ring-1 ring-white/10'"
             >
               <StreamVideo
+                ref="localVideoRef"
                 :stream="localPreviewStream"
                 muted
-                class="aspect-video w-full object-cover"
-                :class="!call.hasLocalVideo && 'opacity-0'"
+                class="aspect-video w-full"
+                :class="[
+                  call.sharing ? 'bg-black object-contain' : '-scale-x-100 object-cover',
+                  !call.hasLocalVideo && 'opacity-0',
+                ]"
               />
+              <div
+                v-if="call.sharing && call.hasLocalCamera"
+                class="absolute right-2 bottom-2 z-10 w-24 overflow-hidden rounded-lg bg-neutral-900 shadow-2xl ring-1 ring-white/25 sm:w-28"
+              >
+                <StreamVideo
+                  :stream="call.localStream"
+                  muted
+                  class="aspect-video w-full -scale-x-100 object-cover"
+                />
+              </div>
               <div
                 v-if="!call.hasLocalVideo"
                 class="absolute inset-0 flex flex-col items-center justify-center gap-2"
@@ -465,6 +563,7 @@ onMounted(() => {
               :name="nameOf(id)"
               :color="rawColorOf(id)"
               :stream="call.remoteStreams[id]"
+              :screen-stream="call.remoteScreenStreams[id]"
               :speaking="call.isSpeaking(id)"
               :sharing="call.isSharing(id)"
               @focus-share="focusedUserId = $event"
@@ -532,10 +631,12 @@ onMounted(() => {
     >
       <button
         type="button"
-        class="focus-brand flex items-center justify-center rounded-full bg-white/10 transition hover:bg-white/20"
+        class="focus-brand flex items-center justify-center rounded-full transition"
         :class="[
           isDock ? 'h-10 w-10' : 'h-12 w-12',
-          !call.micOn && 'bg-red-500/20 text-red-400',
+          call.micOn
+            ? 'bg-white/10 hover:bg-white/20'
+            : 'bg-red-500/20 text-red-400 hover:bg-red-500/30',
         ]"
         :aria-label="call.micOn ? 'Desligar microfone' : 'Ligar microfone'"
         :aria-pressed="call.micOn"
@@ -547,10 +648,12 @@ onMounted(() => {
       </button>
       <button
         type="button"
-        class="focus-brand flex items-center justify-center rounded-full bg-white/10 transition hover:bg-white/20"
+        class="focus-brand flex items-center justify-center rounded-full transition"
         :class="[
           isDock ? 'h-10 w-10' : 'h-12 w-12',
-          !call.camOn && 'bg-red-500/20 text-red-400',
+          call.camOn
+            ? 'bg-white/10 hover:bg-white/20'
+            : 'bg-red-500/20 text-red-400 hover:bg-red-500/30',
         ]"
         :aria-label="call.camOn ? 'Desligar câmera' : 'Ligar câmera'"
         :aria-pressed="call.camOn"
@@ -600,29 +703,84 @@ onMounted(() => {
               </span>
             </p>
           </div>
-          <button
-            type="button"
-            class="focus-brand flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-neutral-300 transition hover:bg-white/10 hover:text-white"
-            aria-label="Sair da tela cheia"
-            title="Sair da tela cheia"
-            @click="focusedUserId = null"
-          >
-            <Minimize2 class="h-5 w-5" />
-          </button>
+          <div class="flex shrink-0 items-center gap-1.5">
+            <button
+              v-if="focusedCameraStream"
+              type="button"
+              class="focus-brand flex h-10 w-10 items-center justify-center rounded-lg text-neutral-300 transition hover:bg-white/10 hover:text-white"
+              :aria-label="showFocusedFaceCam ? 'Ocultar câmera do apresentador' : 'Mostrar câmera do apresentador'"
+              :title="showFocusedFaceCam ? 'Ocultar câmera' : 'Mostrar câmera'"
+              @click="showFocusedFaceCam = !showFocusedFaceCam"
+            >
+              <EyeOff v-if="showFocusedFaceCam" class="h-5 w-5" />
+              <Eye v-else class="h-5 w-5" />
+            </button>
+            <button
+              v-if="canUsePip"
+              type="button"
+              class="focus-brand flex h-10 w-10 items-center justify-center rounded-lg text-neutral-300 transition hover:bg-white/10 hover:text-white"
+              :class="isPipOpen && 'bg-white/10 text-emerald-300'"
+              :aria-label="isPipOpen ? 'Fechar miniplayer' : 'Abrir miniplayer sobreposto'"
+              :title="isPipOpen ? 'Fechar miniplayer' : 'Miniplayer sobreposto'"
+              @click="handleTogglePip"
+            >
+              <PictureInPicture2 class="h-5 w-5" />
+            </button>
+            <button
+              type="button"
+              class="focus-brand flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-neutral-300 transition hover:bg-white/10 hover:text-white"
+              aria-label="Sair da tela cheia"
+              title="Sair da tela cheia"
+              @click="focusedUserId = null"
+            >
+              <Minimize2 class="h-5 w-5" />
+            </button>
+          </div>
         </header>
-        <div class="flex min-h-0 flex-1 items-center justify-center p-2">
+        <div class="relative flex min-h-0 flex-1 items-center justify-center p-2">
           <StreamVideo
             v-if="focusedStream"
+            ref="focusedVideoRef"
             :stream="focusedStream"
             :muted="focusedUserId === call.selfId"
             class="h-full w-full object-contain"
           />
           <p v-else class="text-sm text-neutral-400">Aguardando o compartilhamento de tela...</p>
+
+          <div
+            v-if="focusedCameraStream && showFocusedFaceCam"
+            class="absolute right-4 bottom-4 w-40 overflow-hidden rounded-xl bg-neutral-900 shadow-2xl ring-1 ring-white/20 sm:w-52"
+          >
+            <StreamVideo
+              :stream="focusedCameraStream"
+              muted
+              class="aspect-video w-full object-cover"
+            />
+            <div class="bg-black/60 px-2 py-1 text-[11px] font-semibold">
+              <span :style="{ color: colorOf(focusedUserId || focusedName) }">
+                {{ focusedName }}
+              </span>
+            </div>
+          </div>
         </div>
         <p class="shrink-0 border-t border-white/10 px-4 py-2 text-center text-[11px] text-neutral-500">
           Pressione Esc para sair da tela cheia
         </p>
       </div>
+    </Teleport>
+
+    <Teleport v-if="pipContainer" :to="pipContainer">
+      <CallPipWindow
+        :channel-name="channelName"
+        :primary-stream="pipPrimaryStream"
+        :camera-stream="pipCameraStream"
+        :presenter-name="nameOf(pipPresenterId)"
+        :presenter-color="colorOf(pipPresenterId)"
+        :is-screen-share="pipIsScreenShare"
+        :is-self="pipPresenterId === call.selfId"
+        @return-to-call="handleReturnFromPip"
+        @end-call="handleEnd"
+      />
     </Teleport>
   </div>
 </template>
