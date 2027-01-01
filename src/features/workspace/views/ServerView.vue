@@ -168,12 +168,24 @@ const callGuildName = computed(
   () => servers.rawGuilds.find((item) => item.id === call.guildId)?.name ?? '',
 )
 
+function isChatWindowActive(): boolean {
+  if (typeof document === 'undefined') return true
+  return document.visibilityState === 'visible' && document.hasFocus()
+}
+
+function markActiveChannelRead() {
+  const channelId = chat.activeChannelId
+  if (!channelId || !isChatWindowActive()) return
+  void servers.markChannelRead(channelId, chat.messages.at(-1)?.id)
+}
+
 async function activate(guildId: string, channelId: string) {
   servers.selectGuild(guildId)
   servers.selectChannel(channelId)
   void call.loadGuildParticipants(guildId)
   if (!channelId) return
   await Promise.all([chat.setActive(channelId), members.load(channelId)])
+  markActiveChannelRead()
 }
 
 function resolveOrRedirect(): { guildId: string; channelId: string } | null {
@@ -203,14 +215,26 @@ onMounted(() => {
   unbindGuildEvents = onGuildEvent((event) => {
     void handleGuildEvent(event)
   })
+  document.addEventListener('visibilitychange', markActiveChannelRead)
+  window.addEventListener('focus', markActiveChannelRead)
   void init()
 })
 
 onBeforeUnmount(() => {
   unbindGuildEvents?.()
   unbindGuildEvents = null
+  document.removeEventListener('visibilitychange', markActiveChannelRead)
+  window.removeEventListener('focus', markActiveChannelRead)
   if (feedbackTimer) clearTimeout(feedbackTimer)
 })
+
+watch(
+  [() => chat.activeChannelId, () => chat.messages.at(-1)?.id],
+  ([channelId]) => {
+    if (!channelId) return
+    markActiveChannelRead()
+  },
+)
 
 watch(isDesktop, (desktop) => {
   if (desktop) drawer.value = null

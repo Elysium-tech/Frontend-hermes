@@ -16,6 +16,8 @@ export const ChatEvents = {
   notification: 'notification:message',
   typing: 'typing',
   presence: 'presence:update',
+  channelUnread: 'channel:unread',
+  channelRead: 'channel:read',
 } as const
 
 export interface SendPayload {
@@ -37,6 +39,13 @@ export interface ChatAck {
 export interface ChatSendError {
   clientMessageId: string
   error: string
+}
+
+export interface ChannelUnreadPayload {
+  channelId: string
+  guildId?: string
+  unreadCount: number
+  mentionCount: number
 }
 
 export interface PresenceUpdate {
@@ -89,6 +98,7 @@ type AckListener = (ack: ChatAck) => void
 type ErrorListener = (err: ChatSendError) => void
 type TypingListener = (info: { channelId: string; user: string }) => void
 type PresenceListener = (update: PresenceUpdate) => void
+type ChannelUnreadListener = (payload: ChannelUnreadPayload) => void
 type MessageNotificationListener = (payload: MessageNotificationPayload) => void
 
 let socket: Socket | null = null
@@ -101,6 +111,8 @@ const ackListeners = new Set<AckListener>()
 const errorListeners = new Set<ErrorListener>()
 const typingListeners = new Set<TypingListener>()
 const presenceListeners = new Set<PresenceListener>()
+const channelUnreadListeners = new Set<ChannelUnreadListener>()
+const channelReadListeners = new Set<ChannelUnreadListener>()
 const messageNotificationListeners = new Set<MessageNotificationListener>()
 const guildEventListeners = new Set<GuildEventListener>()
 
@@ -162,6 +174,16 @@ export function onChatTyping(cb: TypingListener): () => void {
 export function onChatPresence(cb: PresenceListener): () => void {
   presenceListeners.add(cb)
   return () => presenceListeners.delete(cb)
+}
+
+export function onChannelUnread(cb: ChannelUnreadListener): () => void {
+  channelUnreadListeners.add(cb)
+  return () => channelUnreadListeners.delete(cb)
+}
+
+export function onChannelRead(cb: ChannelUnreadListener): () => void {
+  channelReadListeners.add(cb)
+  return () => channelReadListeners.delete(cb)
 }
 
 export function onMessageNotification(cb: MessageNotificationListener): () => void {
@@ -233,6 +255,12 @@ function bindSocket(s: Socket) {
   })
   s.on(ChatEvents.presence, (update: PresenceUpdate) => {
     presenceListeners.forEach((cb) => cb(update))
+  })
+  s.on(ChatEvents.channelUnread, (payload: ChannelUnreadPayload) => {
+    channelUnreadListeners.forEach((cb) => cb(payload))
+  })
+  s.on(ChatEvents.channelRead, (payload: ChannelUnreadPayload) => {
+    channelReadListeners.forEach((cb) => cb(payload))
   })
   s.on(ChatEvents.notification, (payload: MessageNotificationPayload) => {
     messageNotificationListeners.forEach((cb) => cb(payload))

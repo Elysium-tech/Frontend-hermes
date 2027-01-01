@@ -6,6 +6,8 @@ export const ChannelSchema = z.object({
   icon: z.string().optional().default('hash'),
   topic: z.string().optional(),
   unread: z.boolean().optional().default(false),
+  unreadCount: z.number().int().nonnegative().optional(),
+  mentionCount: z.number().int().nonnegative().optional(),
 })
 
 export const ChannelGroupSchema = z.object({
@@ -38,6 +40,8 @@ export interface BackendChannel {
   name: string
   topic?: string | null
   type?: string
+  unreadCount?: number
+  mentionCount?: number
 }
 
 export type GuildRole = 'OWNER' | 'ADMIN' | 'MODERATOR' | 'MEMBER'
@@ -123,7 +127,9 @@ export function backendGuildToServer(dto: BackendGuild): Server {
           name: c.name,
           icon: channelIcon(c.type),
           topic: c.topic ?? undefined,
-          unread: false,
+          unread: (c.unreadCount ?? 0) > 0,
+          unreadCount: c.unreadCount ?? 0,
+          mentionCount: c.mentionCount ?? 0,
         })),
       },
     ],

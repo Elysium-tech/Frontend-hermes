@@ -57,6 +57,19 @@ function initialsOf(participant: CallParticipant): string {
   return (participant.displayName || participant.username || '?').slice(0, 2).toUpperCase()
 }
 
+function channelAriaLabel(channel: {
+  name: string
+  unreadCount?: number
+  mentionCount?: number
+}): string {
+  const parts = [channel.name]
+  const unread = channel.unreadCount ?? 0
+  const mentions = channel.mentionCount ?? 0
+  if (unread > 0) parts.push(`${unread} ${unread === 1 ? 'mensagem não lida' : 'mensagens não lidas'}`)
+  if (mentions > 0) parts.push(`${mentions} ${mentions === 1 ? 'menção' : 'menções'}`)
+  return parts.join(', ')
+}
+
 function openCreate() {
   menuOpen.value = false
   emit('create-channel')
@@ -235,16 +248,43 @@ async function copy() {
                   activeChannelId === channel.id && 'bg-accent text-foreground font-medium',
                 )
               "
+              :aria-label="channelAriaLabel(channel)"
               @click="channel.icon === 'volume' ? emit('join-voice', channel.id) : emit('select', channel.id)"
               @contextmenu.prevent="emit('channel-contextmenu', channel.id, $event)"
             >
               <component :is="iconFor(channel.icon)" class="h-4 w-4 shrink-0 opacity-70" />
-              <span class="truncate">{{ channel.name }}</span>
               <span
-                v-if="participantsFor(channel.id).length"
-                class="text-muted-foreground ml-auto shrink-0 text-[11px] tabular-nums"
+                class="truncate"
+                :class="
+                  (channel.unreadCount ?? 0) > 0 &&
+                  activeChannelId !== channel.id &&
+                  'text-foreground font-semibold'
+                "
               >
-                {{ participantsFor(channel.id).length }}
+                {{ channel.name }}
+              </span>
+              <span class="ml-auto flex shrink-0 items-center gap-1.5">
+                <span
+                  v-if="participantsFor(channel.id).length"
+                  class="text-muted-foreground shrink-0 text-[11px] tabular-nums"
+                >
+                  {{ participantsFor(channel.id).length }}
+                </span>
+                <span
+                  v-if="(channel.mentionCount ?? 0) > 0"
+                  class="bg-destructive text-destructive-foreground inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] leading-none font-bold tabular-nums"
+                  :title="`${channel.mentionCount ?? 0} ${(channel.mentionCount ?? 0) === 1 ? 'menção' : 'menções'}`"
+                >
+                  @{{ (channel.mentionCount ?? 0) > 99 ? '99+' : (channel.mentionCount ?? 0) }}
+                </span>
+                <span
+                  v-else-if="(channel.unreadCount ?? 0) > 0"
+                  class="text-muted-foreground inline-flex shrink-0 items-center gap-1 text-[10px] font-semibold tabular-nums"
+                  :title="`${channel.unreadCount ?? 0} não ${(channel.unreadCount ?? 0) === 1 ? 'lida' : 'lidas'}`"
+                >
+                  <span class="bg-foreground/60 h-1.5 w-1.5 rounded-full" aria-hidden="true" />
+                  {{ (channel.unreadCount ?? 0) > 99 ? '99+' : (channel.unreadCount ?? 0) }}
+                </span>
               </span>
             </button>
 
