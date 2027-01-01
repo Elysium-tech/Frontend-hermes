@@ -237,6 +237,19 @@ onBeforeUnmount(() => {
       @pointerdown.stop
     >
       <div
+        class="pointer-events-none absolute z-[5] rounded-full"
+        style="
+          left: -8px;
+          top: -8px;
+          width: 84px;
+          height: 84px;
+          backdrop-filter: blur(10px) saturate(1.15);
+          -webkit-backdrop-filter: blur(10px) saturate(1.15);
+          background: color-mix(in oklch, var(--background) 22%, transparent);
+        "
+        aria-hidden="true"
+      />
+      <div
         class="absolute z-20 h-16 w-16 rounded-full shadow-lg ring-1 ring-black/5"
         :style="{ left: '2px', top: '2px' }"
       >
@@ -259,7 +272,7 @@ onBeforeUnmount(() => {
         />
       </div>
 
-      <div class="relative" style="filter: drop-shadow(0 10px 22px rgb(0 0 0 / 0.16))">
+      <div class="relative z-10" style="filter: drop-shadow(0 10px 22px rgb(0 0 0 / 0.16))">
         <div
           ref="card"
           class="bg-popover text-popover-foreground relative overflow-hidden"
