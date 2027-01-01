@@ -31,6 +31,7 @@ import RemotePeerTile from '@/features/calls/components/RemotePeerTile.vue'
 import StreamVideo from '@/features/calls/components/StreamVideo.vue'
 import CallChat from '@/features/calls/components/CallChat.vue'
 import { useCallPip } from '@/features/calls/services/useCallPip'
+import { useDraggableDock } from '@/features/calls/services/useDraggableDock'
 import { isNativePip } from '@/features/calls/services/useNativeCallNotification'
 import { selectPipTarget } from '@/features/calls/services/pip-target'
 import { formatCallDuration } from '@/features/calls/utils/format-call-duration'
@@ -129,6 +130,11 @@ function onToggleSounds() {
 }
 
 const isDock = computed(() => props.mode === 'dock')
+const dockSurfaceRef = ref<HTMLElement | null>(null)
+const { isDragging: isDockDragging, dockStyle, onHandlePointerDown } = useDraggableDock({
+  elRef: dockSurfaceRef,
+  enabled: isDock,
+})
 const displayName = computed(() => auth.displayName || 'Você')
 const remoteParticipants = computed(() => call.remoteParticipants)
 const canShareScreen = computed(() => Boolean(navigator.mediaDevices?.getDisplayMedia))
@@ -425,7 +431,9 @@ onBeforeUnmount(() => {
 <template>
   <div
     v-if="!isDock || call.phase === 'active' || call.phase === 'connecting'"
+    ref="dockSurfaceRef"
     class="call-surface"
+    :style="dockStyle"
     :class="
       isDock
         ? 'dark fixed right-4 bottom-4 z-40 flex max-h-[80vh] w-[min(24rem,calc(100vw-2rem))] flex-col rounded-2xl border border-white/10 bg-neutral-950 text-white shadow-2xl'
@@ -435,9 +443,13 @@ onBeforeUnmount(() => {
     <header
       :class="
         isDock
-          ? 'flex shrink-0 items-center justify-between gap-2 border-b border-white/10 px-3 py-2'
+          ? [
+              'flex shrink-0 touch-none select-none items-center justify-between gap-2 border-b border-white/10 px-3 py-2',
+              isDockDragging ? 'cursor-grabbing' : 'cursor-grab',
+            ]
           : 'flex items-center justify-between gap-4 border-b border-white/10 px-4 py-3 sm:px-6'
       "
+      @pointerdown="onHandlePointerDown"
     >
       <div class="flex min-w-0 items-center gap-2">
         <button
