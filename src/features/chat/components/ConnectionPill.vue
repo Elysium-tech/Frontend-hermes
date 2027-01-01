@@ -26,7 +26,7 @@ const state = computed(() => {
 </script>
 
 <template>
-  <Transition name="conn-pill">
+  <Transition name="motion-slide-down">
     <span
       v-if="state"
       :class="cn('inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[11px] font-semibold', state.tone)"
@@ -38,30 +38,3 @@ const state = computed(() => {
     </span>
   </Transition>
 </template>
-
-<style scoped>
-.conn-pill-enter-active,
-.conn-pill-leave-active {
-  transition:
-    opacity 180ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
-    transform 180ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
-}
-
-.conn-pill-enter-from,
-.conn-pill-leave-to {
-  opacity: 0;
-  transform: translateY(-4px);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .conn-pill-enter-active,
-  .conn-pill-leave-active {
-    transition: opacity 150ms ease;
-  }
-
-  .conn-pill-enter-from,
-  .conn-pill-leave-to {
-    transform: none;
-  }
-}
-</style>

@@ -204,20 +204,13 @@ onBeforeUnmount(() => {
   >
     <span class="truncate">{{ selectedOption?.label ?? placeholder ?? modelValue }}</span>
     <ChevronDown
-      class="h-3.5 w-3.5 shrink-0 opacity-70 transition-transform duration-150"
+      class="motion-transform h-3.5 w-3.5 shrink-0 opacity-70"
       :class="open && 'rotate-180'"
     />
   </button>
 
   <Teleport to="body">
-    <Transition
-      enter-active-class="transition-[opacity,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]"
-      enter-from-class="opacity-0 scale-95 motion-reduce:scale-100"
-      enter-to-class="opacity-100 scale-100"
-      leave-active-class="transition-[opacity,transform] duration-100 ease-[cubic-bezier(0.23,1,0.32,1)]"
-      leave-from-class="opacity-100 scale-100"
-      leave-to-class="opacity-0 scale-95 motion-reduce:scale-100"
-    >
+    <Transition name="motion-pop">
       <div
         v-if="open"
         :id="`${baseId}-listbox`"

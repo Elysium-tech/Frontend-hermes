@@ -39,14 +39,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 
 <template>
   <Teleport to="body">
-    <Transition
-      enter-active-class="transition-[opacity,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]"
-      enter-from-class="opacity-0 scale-95 motion-reduce:scale-100"
-      enter-to-class="opacity-100 scale-100"
-      leave-active-class="transition-[opacity,transform] duration-100 ease-[cubic-bezier(0.23,1,0.32,1)]"
-      leave-from-class="opacity-100 scale-100"
-      leave-to-class="opacity-0 scale-95 motion-reduce:scale-100"
-    >
+    <Transition name="motion-pop">
       <div
         v-if="open"
         ref="menuRef"

@@ -141,19 +141,12 @@ async function copy() {
           {{ server?.name ?? (loading ? 'Carregando...' : 'Servidor') }}
         </span>
         <ChevronDown
-          class="text-muted-foreground h-4 w-4 shrink-0 transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]"
+          class="motion-transform text-muted-foreground h-4 w-4 shrink-0"
           :class="menuOpen && 'rotate-180'"
         />
       </button>
 
-      <Transition
-        enter-active-class="transition-[opacity,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]"
-        enter-from-class="opacity-0 scale-95 motion-reduce:scale-100"
-        enter-to-class="opacity-100 scale-100"
-        leave-active-class="transition-[opacity,transform] duration-100 ease-[cubic-bezier(0.23,1,0.32,1)]"
-        leave-from-class="opacity-100 scale-100"
-        leave-to-class="opacity-0 scale-95 motion-reduce:scale-100"
-      >
+      <Transition name="motion-pop">
         <div
           v-if="menuOpen"
           role="menu"

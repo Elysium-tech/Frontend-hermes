@@ -1,4 +1,5 @@
 import type { Directive, DirectiveBinding } from 'vue'
+import { MOTION } from '../../motion/tokens'
 
 export type TooltipOptions =
   | string
@@ -82,7 +83,7 @@ function hideTip(state: TooltipState) {
     const tip = state.tip
     window.setTimeout(() => {
       if (tip.style.opacity === '0') tip.style.display = 'none'
-    }, 120)
+    }, MOTION.durationFast)
   }
 }
 
@@ -97,7 +98,8 @@ function showTip(el: HTMLElement, state: TooltipState) {
     tip.className =
       'pointer-events-none fixed z-[120] max-w-64 rounded-md border border-border bg-popover px-2 py-1 text-[11px] leading-snug font-medium text-popover-foreground shadow-lg'
     tip.style.opacity = '0'
-    tip.style.transition = 'opacity 120ms ease'
+    tip.style.transition =
+      'opacity var(--motion-duration-fast) var(--motion-ease-out)'
     document.body.appendChild(tip)
     state.tip = tip
   }

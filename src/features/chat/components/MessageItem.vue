@@ -573,7 +573,7 @@ async function confirmDelete() {
 
 <style scoped>
 .reply-target-flash {
-  animation: reply-target-flash 1.5s ease;
+  animation: reply-target-flash var(--motion-duration-highlight) ease;
   border-radius: 10px;
 }
 
@@ -588,9 +588,4 @@ async function confirmDelete() {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .reply-target-flash {
-    animation-duration: 1ms;
-  }
-}
 </style>
