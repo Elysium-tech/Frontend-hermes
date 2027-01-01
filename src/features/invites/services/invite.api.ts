@@ -9,10 +9,12 @@ export interface InviteCreateInput {
 export interface InviteCreated {
   token: string
   expiresAt: string | null
+  guildSlug?: string
 }
 
 export interface InvitePreview {
   id: string
+  slug: string
   name: string
   description: string | null
   iconUrl: string | null
@@ -22,6 +24,7 @@ export interface InvitePreview {
 
 export interface InviteAccept {
   guildId: string
+  guildSlug: string
   firstChannelId: string
 }
 

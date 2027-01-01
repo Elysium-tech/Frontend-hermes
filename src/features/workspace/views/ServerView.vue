@@ -37,8 +37,9 @@ import { useNotifications } from '@/features/notifications/services/useNotificat
 import { useNativeCallNotification } from '@/features/calls/services/useNativeCallNotification'
 import type { AudioAttachment } from '@/shared/types/audio'
 import { DEFAULT_DOCUMENT_TITLE, formatDocumentTitle } from '@/shared/utils/document-title'
+import { ROUTES } from '@/shared/constants/routes'
 
-const props = defineProps<{ serverId?: string; channelId?: string }>()
+const props = defineProps<{ serverSlug?: string; channelId?: string }>()
 
 const route = useRoute()
 const router = useRouter()
@@ -110,8 +111,10 @@ async function setCallFullscreen(next: boolean) {
   )
 }
 
-const routeServerId = computed(
-  () => (props.serverId as string | undefined) ?? (route.params.serverId as string | undefined),
+const routeServerSlug = computed(
+  () =>
+    (props.serverSlug as string | undefined) ??
+    (route.params.serverSlug as string | undefined),
 )
 const routeChannelId = computed(
   () => (props.channelId as string | undefined) ?? (route.params.channelId as string | undefined),
@@ -212,12 +215,26 @@ async function activate(guildId: string, channelId: string) {
   markActiveChannelRead()
 }
 
+function serverPath(guildIdentifier?: string, channelId?: string): string {
+  const slug = guildIdentifier ? servers.slugForGuild(guildIdentifier) : ''
+  return ROUTES.server(slug || guildIdentifier, channelId || undefined)
+}
+
+function currentServerPath(): string {
+  return ROUTES.server(routeServerSlug.value, routeChannelId.value || undefined)
+}
+
+function redirectToCanonical(resolved: { guildId: string; channelId: string }): boolean {
+  const target = serverPath(resolved.guildId, resolved.channelId)
+  if (target === currentServerPath()) return false
+  void router.replace(target)
+  return true
+}
+
 function resolveOrRedirect(): { guildId: string; channelId: string } | null {
-  const resolved = servers.resolveIds(routeServerId.value, routeChannelId.value)
+  const resolved = servers.resolveIds(routeServerSlug.value, routeChannelId.value)
   if (!resolved) return null
-  if (resolved.guildId !== routeServerId.value || resolved.channelId !== routeChannelId.value) {
-    router.replace(`/servers/${resolved.guildId}/${resolved.channelId}`)
-  }
+  redirectToCanonical(resolved)
   return resolved
 }
 
@@ -280,32 +297,26 @@ watch(
   },
 )
 
-watch([routeServerId, routeChannelId], async () => {
+watch([routeServerSlug, routeChannelId], async () => {
   drawer.value = null
   if (initializing.value || !servers.rawGuilds.length) return
-  const resolved = servers.resolveIds(routeServerId.value, routeChannelId.value)
+  const resolved = servers.resolveIds(routeServerSlug.value, routeChannelId.value)
   if (!resolved) return
-  if (resolved.guildId !== routeServerId.value || resolved.channelId !== routeChannelId.value) {
-    router.replace(`/servers/${resolved.guildId}/${resolved.channelId}`)
-    return
-  }
+  if (redirectToCanonical(resolved)) return
   if (resolved.guildId === servers.activeGuildId && resolved.channelId === chat.activeChannelId) return
   await activate(resolved.guildId, resolved.channelId)
 })
 
 watch(
-  () => [servers.activeGuildId, servers.activeChannelId],
+  () => [servers.activeGuildId, servers.activeChannelId, servers.activeGuild?.slug],
   ([guildId, channelId]) => {
     if (initializing.value) return
     if (!guildId) {
-      if (routeServerId.value) void router.replace('/servers')
+      if (routeServerSlug.value) void router.replace('/servers')
       return
     }
-    const target = channelId ? `/servers/${guildId}/${channelId}` : `/servers/${guildId}`
-    const current = routeChannelId.value
-      ? `/servers/${routeServerId.value}/${routeChannelId.value}`
-      : `/servers/${routeServerId.value}`
-    if (target !== current) {
+    const target = serverPath(guildId, channelId)
+    if (target !== currentServerPath()) {
       void router.replace(target)
     }
   },
@@ -314,13 +325,13 @@ watch(
 function onSelectChannel(id: string) {
   drawer.value = null
   if (id === chat.activeChannelId) return
-  router.push(`/servers/${servers.activeGuildId}/${id}`)
+  router.push(serverPath(servers.activeGuildId, id))
 }
 
 function onSelectGuild(id: string) {
   drawer.value = null
   if (id === servers.activeGuildId) return
-  router.push(`/servers/${id}/${servers.firstChannelOf(id)}`)
+  router.push(serverPath(id, servers.firstChannelOf(id)))
 }
 
 function openCallLobby(channelId: string) {
@@ -406,7 +417,7 @@ async function onCreateGuild(input: CreateGuildInput) {
   const dto = await servers.createGuild(input)
   if (!dto) return
   showCreateGuild.value = false
-  router.push(`/servers/${dto.id}/${dto.channels[0]?.id ?? ''}`)
+  router.push(serverPath(dto.slug || dto.id, dto.channels[0]?.id))
 }
 
 async function onCreateChannel(input: CreateChannelInput) {
@@ -414,7 +425,7 @@ async function onCreateChannel(input: CreateChannelInput) {
   const channel = await servers.createChannel(servers.activeGuildId, input)
   if (!channel) return
   showCreateChannel.value = false
-  router.push(`/servers/${servers.activeGuildId}/${channel.id}`)
+  router.push(serverPath(servers.activeGuildId, channel.id))
 }
 
 function startCall() {
@@ -516,7 +527,9 @@ const contextMenu = ref<{ open: boolean; x: number; y: number; items: ContextMen
   items: [],
 })
 
-const editingGuild = ref<{ id: string; name: string; description: string } | null>(null)
+const editingGuild = ref<{ id: string; name: string; slug: string; description: string } | null>(
+  null,
+)
 const deletingGuild = ref<{ id: string; name: string } | null>(null)
 const editingChannel = ref<{ id: string; name: string; topic: string } | null>(null)
 const deletingChannel = ref<{ id: string; name: string } | null>(null)
@@ -527,7 +540,7 @@ function openEditGuild(guildId: string) {
   const g = servers.rawGuilds.find((item) => item.id === guildId)
   if (!g) return
   mutationError.value = ''
-  editingGuild.value = { id: g.id, name: g.name, description: g.description ?? '' }
+  editingGuild.value = { id: g.id, name: g.name, slug: g.slug, description: g.description ?? '' }
 }
 
 async function saveEditGuild() {
@@ -536,6 +549,7 @@ async function saveEditGuild() {
   mutationError.value = ''
   const ok = await servers.updateGuild(editingGuild.value.id, {
     name: editingGuild.value.name.trim(),
+    slug: editingGuild.value.slug.trim(),
     description: editingGuild.value.description.trim() || undefined,
   })
   mutating.value = false
@@ -544,6 +558,10 @@ async function saveEditGuild() {
     return
   }
   editingGuild.value = null
+  if (servers.activeGuildId) {
+    const target = serverPath(servers.activeGuildId, servers.activeChannelId)
+    if (target !== currentServerPath()) void router.replace(target)
+  }
 }
 
 function openDeleteGuild(guildId: string) {
@@ -564,8 +582,8 @@ async function confirmDeleteGuild() {
     return
   }
   deletingGuild.value = null
-  if (servers.activeGuildId && servers.activeChannelId) {
-    void router.replace(`/servers/${servers.activeGuildId}/${servers.activeChannelId}`)
+  if (servers.activeGuildId) {
+    void router.replace(serverPath(servers.activeGuildId, servers.activeChannelId))
   } else {
     void router.replace('/servers')
   }
@@ -614,8 +632,8 @@ async function confirmDeleteChannel() {
     return
   }
   deletingChannel.value = null
-  if (servers.activeGuildId && servers.activeChannelId) {
-    void router.replace(`/servers/${servers.activeGuildId}/${servers.activeChannelId}`)
+  if (servers.activeGuildId) {
+    void router.replace(serverPath(servers.activeGuildId, servers.activeChannelId))
   }
 }
 
@@ -974,7 +992,7 @@ function onChannelContextMenu(channelId: string, event: MouseEvent) {
     <Modal :open="Boolean(editingGuild)" title="Editar servidor" @close="editingGuild = null">
       <form v-if="editingGuild" class="space-y-4" @submit.prevent="saveEditGuild">
         <p class="text-muted-foreground text-xs">
-          Altere o nome e a descrição exibidos para todos os membros deste servidor.
+          Altere o nome, o endereço e a descrição exibidos para todos os membros deste servidor.
         </p>
         <div class="space-y-1.5">
           <label for="edit-guild-name" class="text-foreground block text-xs font-semibold">
@@ -988,6 +1006,25 @@ function onChannelContextMenu(channelId: string, event: MouseEvent) {
             minlength="2"
             :maxlength="50"
           />
+        </div>
+        <div class="space-y-1.5">
+          <label for="edit-guild-slug" class="text-foreground block text-xs font-semibold">
+            Endereço do servidor
+          </label>
+          <Input
+            id="edit-guild-slug"
+            v-model="editingGuild.slug"
+            placeholder="Ex: comunidade-hermes"
+            required
+            minlength="2"
+            :maxlength="50"
+            pattern="[a-z0-9]+(-[a-z0-9]+)*"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <p class="text-muted-foreground text-[11px]">
+            Use letras minúsculas, números e hífens. Endereço: /servers/{{ editingGuild.slug }}
+          </p>
         </div>
         <div class="space-y-1.5">
           <label for="edit-guild-desc" class="text-foreground block text-xs font-semibold">

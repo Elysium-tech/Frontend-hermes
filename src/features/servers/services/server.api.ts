@@ -5,6 +5,7 @@ import type {
   BackendGuild,
   CreateChannelInput,
   CreateGuildInput,
+  UpdateGuildInput,
 } from '@/features/servers/types/server.schema'
 
 export const serverApi = {
@@ -32,7 +33,7 @@ export const serverApi = {
 
   async updateGuild(
     guildId: string,
-    input: { name: string; description?: string },
+    input: UpdateGuildInput,
   ): Promise<ApiResponse<BackendGuild>> {
     const { data } = await api.patch<ApiResponse<BackendGuild>>(`/guilds/${guildId}`, input)
     return data

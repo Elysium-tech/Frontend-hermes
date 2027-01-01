@@ -19,7 +19,7 @@ const samplePayload: MessageNotificationPayload = {
   authorAvatarUrl: 'https://cdn.example/avatar.png',
   content: 'E aí!',
   kind: 'TEXT',
-  url: '/servers/g-1/ch-1',
+  url: '/servers/elysium/ch-1',
   createdAt: '2026-12-31T15:00:00.000Z',
 }
 
