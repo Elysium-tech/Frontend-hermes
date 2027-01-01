@@ -55,9 +55,11 @@ export interface CallLeavePayload {
 export interface CallAck {
   ok: boolean
   error?: string
+  code?: string
   room?: string
   guildId?: string
   channelId?: string
+  startedAt?: string | null
   participants?: CallParticipant[]
   chat?: CallChatMessage[]
 }

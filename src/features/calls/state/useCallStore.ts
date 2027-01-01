@@ -136,6 +136,7 @@ function loadStoredAudioPreferences(): Record<string, CallAudioPreference> {
 
 export const useCallStore = defineStore('call', () => {
   const phase = ref<CallPhase>('idle')
+  const startedAt = ref<number | null>(null)
   const guildId = ref('')
   const channelId = ref('')
   const room = ref('')
@@ -349,6 +350,9 @@ export const useCallStore = defineStore('call', () => {
       (phase.value === 'active' || phase.value === 'connecting') &&
       update.guildId === guildId.value &&
       update.channelId === channelId.value
+    if (inCurrentCall) {
+      applyCallStartedAt(update.startedAt, true)
+    }
     if (!inCurrentCall) return
     const previousRemote = new Set(
       participants.value.filter((id) => id && id !== selfId.value),
@@ -897,6 +901,7 @@ export const useCallStore = defineStore('call', () => {
         return
       }
       error.value = ''
+      applyCallStartedAt(ack.startedAt, true)
       room.value = ack.room ?? room.value
       const roster = ack.participants ?? []
       participantsByChannel.value = {
@@ -1102,6 +1107,7 @@ export const useCallStore = defineStore('call', () => {
     pendingChatByClientId.value = {}
     error.value = ''
     mediaError.value = ''
+    startedAt.value = null
   }
 
   async function prepareMedia(): Promise<boolean> {
@@ -1131,10 +1137,24 @@ export const useCallStore = defineStore('call', () => {
     return true
   }
 
+  function applyCallStartedAt(raw?: string | null, preserveIfMissing = false) {
+    if (raw) {
+      const parsed = Date.parse(raw)
+      if (Number.isFinite(parsed)) {
+        startedAt.value = parsed
+        return
+      }
+    }
+    if (!preserveIfMissing || startedAt.value === null) {
+      startedAt.value = Date.now()
+    }
+  }
+
   function fail(message: string) {
     clearJoinTimer()
     error.value = message
     phase.value = 'ended'
+    startedAt.value = null
     closeAllPeers()
     releaseMedia()
     detector.stop()
@@ -1202,6 +1222,7 @@ export const useCallStore = defineStore('call', () => {
         return
       }
       room.value = ack.room ?? room.value
+      applyCallStartedAt(ack.startedAt)
       const roster = ack.participants ?? []
       if (roster.length) {
         participantsByChannel.value = {
@@ -1237,6 +1258,7 @@ export const useCallStore = defineStore('call', () => {
     releaseMedia()
     detector.stop()
     phase.value = 'idle'
+    startedAt.value = null
     guildId.value = ''
     channelId.value = ''
     room.value = ''
@@ -1255,6 +1277,7 @@ export const useCallStore = defineStore('call', () => {
     pendingChatByClientId.value = {}
     error.value = ''
     mediaError.value = ''
+    startedAt.value = null
   }
 
   function toggleMic() {
@@ -1378,6 +1401,7 @@ export const useCallStore = defineStore('call', () => {
 
   return {
     phase,
+    startedAt,
     guildId,
     channelId,
     room,

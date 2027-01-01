@@ -33,6 +33,7 @@ import CallChat from '@/features/calls/components/CallChat.vue'
 import { useCallPip } from '@/features/calls/services/useCallPip'
 import { isNativePip } from '@/features/calls/services/useNativeCallNotification'
 import { selectPipTarget } from '@/features/calls/services/pip-target'
+import { formatCallDuration } from '@/features/calls/utils/format-call-duration'
 import CallAudioMixer from '@/features/calls/components/CallAudioMixer.vue'
 import { vTooltip } from '@/shared/components/ui/tooltip'
 import { playUiSound, toggleUiSounds, uiSoundsEnabled } from '@/shared/services/sound-effects'
@@ -61,7 +62,6 @@ const emit = defineEmits<{
 const call = useCallStore()
 const auth = useAuthStore()
 const members = useMembersStore()
-const startedAt = ref(0)
 const now = ref(Date.now())
 const showChat = ref(false)
 const collapsed = ref(false)
@@ -153,11 +153,8 @@ const phaseLabel = computed(() => {
 })
 
 const elapsed = computed(() => {
-  if (!startedAt.value) return '00:00'
-  const total = Math.max(0, Math.floor((now.value - startedAt.value) / 1000))
-  const minutes = String(Math.floor(total / 60)).padStart(2, '0')
-  const seconds = String(total % 60).padStart(2, '0')
-  return `${minutes}:${seconds}`
+  if (call.phase !== 'active' || !call.startedAt) return '00:00'
+  return formatCallDuration(now.value - call.startedAt)
 })
 
 const memberNames = computed(
@@ -349,14 +346,13 @@ function handleReturnFromPip() {
   if (typeof window !== 'undefined') window.focus()
 }
 
-useIntervalFn(() => (now.value = Date.now()), 1000)
+useIntervalFn(() => (now.value = Date.now()), 1000, { immediate: true })
 
 watch(
-  () => call.phase,
-  (phase) => {
-    if (phase === 'active' && !startedAt.value) startedAt.value = Date.now()
+  [() => call.phase, () => call.startedAt],
+  ([phase]) => {
+    now.value = Date.now()
     if (phase === 'idle' || phase === 'ended') {
-      startedAt.value = 0
       focusedUserId.value = null
       collapsed.value = false
       closePip()
@@ -364,6 +360,7 @@ watch(
       noisePanelOpen.value = false
     }
   },
+  { immediate: true },
 )
 
 watch(
@@ -783,6 +780,7 @@ onBeforeUnmount(() => {
               :key="id"
               :user-id="id"
               :name="nameOf(id)"
+              :avatar-url="avatarOf(id)"
               :color="rawColorOf(id)"
               :stream="call.remoteStreams[id]"
               :screen-stream="call.remoteScreenStreams[id]"
