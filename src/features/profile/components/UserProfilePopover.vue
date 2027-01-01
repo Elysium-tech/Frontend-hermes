@@ -237,22 +237,28 @@ onBeforeUnmount(() => {
       @pointerdown.stop
     >
       <div
-        class="pointer-events-none absolute z-[5] rounded-full"
+        class="pointer-events-none absolute z-[5]"
         style="
-          left: -22px;
-          top: -22px;
-          width: 112px;
-          height: 112px;
-          backdrop-filter: blur(10px) saturate(1.15);
-          -webkit-backdrop-filter: blur(10px) saturate(1.15);
-          background: radial-gradient(
-            circle at center,
-            color-mix(in oklch, var(--background) 24%, transparent) 0%,
-            color-mix(in oklch, var(--background) 24%, transparent) 72%,
+          left: -36px;
+          top: -36px;
+          width: 140px;
+          height: 140px;
+          backdrop-filter: blur(12px) saturate(1.12);
+          -webkit-backdrop-filter: blur(12px) saturate(1.12);
+          mask-image: radial-gradient(
+            circle closest-side at center,
+            #000 0%,
+            #000 56%,
+            rgba(0, 0, 0, 0.55) 78%,
             transparent 100%
           );
-          mask-image: radial-gradient(circle at center, #000 0%, #000 74%, transparent 100%);
-          -webkit-mask-image: radial-gradient(circle at center, #000 0%, #000 74%, transparent 100%);
+          -webkit-mask-image: radial-gradient(
+            circle closest-side at center,
+            #000 0%,
+            #000 56%,
+            rgba(0, 0, 0, 0.55) 78%,
+            transparent 100%
+          );
         "
         aria-hidden="true"
       />
