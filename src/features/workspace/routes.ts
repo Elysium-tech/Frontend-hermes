@@ -8,7 +8,7 @@ export const workspaceRoutes: RouteRecordRaw[] = [
     meta: { requiresAuth: true },
   },
   {
-    path: '/servers/:serverId/:channelId?',
+    path: '/servers/:serverSlug/:channelId?',
     name: 'server',
     component: () => import('./views/ServerView.vue'),
     props: true,

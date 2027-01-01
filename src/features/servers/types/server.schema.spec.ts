@@ -1,5 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { CreateChannelSchema, CreateGuildSchema, guildShort } from './server.schema'
+import {
+  CreateChannelSchema,
+  CreateGuildSchema,
+  backendGuildToGuild,
+  backendGuildToServer,
+  guildShort,
+  type BackendGuild,
+} from './server.schema'
+
+const backendGuild: BackendGuild = {
+  id: 'g-1',
+  slug: 'comunidade-hermes',
+  name: 'Comunidade Hermes',
+  channels: [{ id: 'ch-1', name: 'geral', type: 'TEXT' }],
+}
 
 describe('server.schema', () => {
   it('generates initials from multi-word server names', () => {
@@ -16,5 +30,17 @@ describe('server.schema', () => {
     expect(CreateChannelSchema.safeParse({ name: 'geral', type: 'TEXT' }).success).toBe(true)
     expect(CreateChannelSchema.safeParse({ name: 'voz', type: 'VOICE' }).success).toBe(true)
     expect(CreateChannelSchema.safeParse({ name: 'geral', type: 'VIDEO' }).success).toBe(false)
+  })
+
+  it('preserva o slug do backend nos modelos de guild e servidor', () => {
+    expect(backendGuildToGuild(backendGuild, true)).toMatchObject({
+      id: 'g-1',
+      slug: 'comunidade-hermes',
+      active: true,
+    })
+    expect(backendGuildToServer(backendGuild)).toMatchObject({
+      id: 'g-1',
+      slug: 'comunidade-hermes',
+    })
   })
 })

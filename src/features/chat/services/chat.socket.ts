@@ -85,6 +85,7 @@ export type GuildEventType = (typeof GuildEvents)[keyof typeof GuildEvents]
 export interface GuildEvent {
   type: GuildEventType
   guildId: string
+  slug?: string
   userId?: string
   role?: string
   previousOwnerId?: string
@@ -198,6 +199,7 @@ export function onGuildEvent(cb: GuildEventListener): () => void {
 
 export interface GuildUpdatedPayload {
   id: string
+  slug?: string
   name: string
   description?: string | null
 }

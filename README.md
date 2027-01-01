@@ -6,6 +6,25 @@ A arquitetura foi baseada nos princípios do **Feature-Sliced Design (FSD)** e d
 
 ---
 
+## 🔗 URLs de servidor
+
+O endereço canônico de um servidor usa o `slug` único do guild e o UUID do canal:
+
+```text
+/servers/:serverSlug/:channelId?
+```
+
+Exemplos:
+
+```text
+/servers/comunidade-hermes/9a1b2c3d-...
+/servers/comunidade-hermes
+```
+
+O `slug` é gerado automaticamente a partir do nome do servidor (letras minúsculas, números e hífens, com sufixo numérico em caso de colisão) e pode ser editado nas configurações do servidor. URLs antigas com o UUID do servidor em `/servers/:guildId/:channelId?` continuam funcionando e são redirecionadas para a URL canônica com o `slug`.
+
+---
+
 ## 📂 Estrutura de Diretórios
 
 A pasta principal do código fonte é a `src/`. Abaixo está a explicação de cada diretório contido nela:

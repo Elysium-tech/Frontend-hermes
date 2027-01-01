@@ -10,6 +10,7 @@ import {
   type CreateGuildInput,
   type Guild,
   type Server,
+  type UpdateGuildInput,
 } from '@/features/servers/types/server.schema'
 import { useAuthStore } from '@/features/auth/state/useAuthStore'
 import {
@@ -65,12 +66,21 @@ export const useServersStore = defineStore('servers', () => {
     return rawGuilds.value.find((g) => g.id === guildId)?.channels[0]?.id ?? ''
   }
 
+  function slugForGuild(identifier?: string): string {
+    if (!identifier) return ''
+    const guild = rawGuilds.value.find((g) => g.id === identifier || g.slug === identifier)
+    return guild?.slug || guild?.id || identifier
+  }
+
   function resolveIds(
-    routeGuildId?: string,
+    routeGuildIdentifier?: string,
     routeChannelId?: string,
   ): { guildId: string; channelId: string } | null {
     if (!rawGuilds.value.length) return null
-    const guild = rawGuilds.value.find((g) => g.id === routeGuildId) ?? rawGuilds.value[0]
+    const guild =
+      rawGuilds.value.find(
+        (g) => g.slug === routeGuildIdentifier || g.id === routeGuildIdentifier,
+      ) ?? rawGuilds.value[0]
     const channel =
       guild.channels.find((c) => c.id === routeChannelId) ?? guild.channels[0]
     return { guildId: guild.id, channelId: channel?.id ?? '' }
@@ -94,17 +104,20 @@ export const useServersStore = defineStore('servers', () => {
   }
 
   /** Compat: carrega a lista e opcionalmente seleciona um guild. */
-  async function load(guildId?: string): Promise<void> {
+  async function load(guildIdOrSlug?: string): Promise<void> {
     await refresh()
-    if (guildId && rawGuilds.value.some((g) => g.id === guildId)) {
-      selectGuild(guildId)
-    }
+    if (!guildIdOrSlug) return
+    const target = rawGuilds.value.find(
+      (g) => g.id === guildIdOrSlug || g.slug === guildIdOrSlug,
+    )
+    if (target) selectGuild(target.id)
   }
 
-  function selectGuild(id: string) {
+  function selectGuild(idOrSlug: string) {
+    const guild = rawGuilds.value.find((g) => g.id === idOrSlug || g.slug === idOrSlug)
+    const id = guild?.id ?? idOrSlug
     activeGuildId.value = id
     const current = activeChannelId.value
-    const guild = rawGuilds.value.find((g) => g.id === id)
     if (guild && current && !guild.channels.some((c) => c.id === current)) {
       activeChannelId.value = guild.channels[0]?.id ?? ''
     }
@@ -157,6 +170,7 @@ export const useServersStore = defineStore('servers', () => {
     const guildData = raw.guild ?? raw
     const created: BackendGuild = {
       ...guildData,
+      slug: guildData.slug || guildData.id,
       role: guildData.role ?? 'OWNER',
       channels:
         guildData.channels ??
@@ -187,7 +201,7 @@ export const useServersStore = defineStore('servers', () => {
 
   async function updateGuild(
     guildId: string,
-    input: { name: string; description?: string },
+    input: UpdateGuildInput,
   ): Promise<boolean> {
     error.value = ''
     const res = await serverApi.updateGuild(guildId, input)
@@ -197,7 +211,14 @@ export const useServersStore = defineStore('servers', () => {
       return false
     }
     rawGuilds.value = rawGuilds.value.map((g) =>
-      g.id === guildId ? { ...g, name: res.body.name, description: res.body.description } : g,
+      g.id === guildId
+        ? {
+            ...g,
+            name: res.body.name,
+            description: res.body.description,
+            slug: res.body.slug || g.slug,
+          }
+        : g,
     )
     return true
   }
@@ -269,7 +290,14 @@ export const useServersStore = defineStore('servers', () => {
     })
     onGuildUpdated((p) => {
       rawGuilds.value = rawGuilds.value.map((g) =>
-        g.id === p.id ? { ...g, name: p.name, description: p.description ?? g.description } : g,
+        g.id === p.id
+          ? {
+              ...g,
+              name: p.name,
+              description: p.description ?? g.description,
+              slug: p.slug || g.slug,
+            }
+          : g,
       )
     })
     onGuildDeleted((p) => {
@@ -332,5 +360,6 @@ export const useServersStore = defineStore('servers', () => {
     bindRealtime,
     resolveIds,
     firstChannelOf,
+    slugForGuild,
   }
 })

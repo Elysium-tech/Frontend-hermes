@@ -4,36 +4,37 @@ import { useRoute, useRouter } from 'vue-router'
 import CallOverlay from '@/features/calls/components/CallOverlay.vue'
 import { useCallStore } from '@/features/calls/state/useCallStore'
 import { useServersStore } from '@/features/servers/state/useServersStore'
+import { ROUTES } from '@/shared/constants/routes'
 
 const route = useRoute()
 const router = useRouter()
 const servers = useServersStore()
 const call = useCallStore()
 
-const guildId = computed(() => String(route.params.guildId ?? ''))
-const channelId = computed(() => String(route.params.channelId ?? ''))
-
-const guildName = computed(
-  () => servers.rawGuilds.find((guild) => guild.id === guildId.value)?.name ?? '',
-)
-const channelName = computed(
+const routeGuildIdentifier = computed(() => String(route.params.guildId ?? ''))
+const guild = computed(
   () =>
-    servers.server?.groups
-      .flatMap((group) => group.channels)
-      .find((channel) => channel.id === channelId.value)?.name ??
-    servers.rawGuilds
-      .find((guild) => guild.id === guildId.value)
-      ?.channels.find((channel) => channel.id === channelId.value)?.name ??
-    '',
+    servers.rawGuilds.find(
+      (item) =>
+        item.id === routeGuildIdentifier.value || item.slug === routeGuildIdentifier.value,
+    ) ?? null,
+)
+const guildId = computed(() => guild.value?.id ?? routeGuildIdentifier.value)
+const channelId = computed(() => String(route.params.channelId ?? ''))
+const guildName = computed(() => guild.value?.name ?? '')
+const channelName = computed(
+  () => guild.value?.channels.find((channel) => channel.id === channelId.value)?.name ?? '',
 )
 
-onMounted(() => {
-  if (guildId.value && !servers.rawGuilds.length) void servers.load(guildId.value)
-  if (guildId.value) void call.loadGuildParticipants(guildId.value)
+onMounted(async () => {
+  if (!routeGuildIdentifier.value) return
+  if (!servers.rawGuilds.length) await servers.load(routeGuildIdentifier.value)
+  if (guild.value) void call.loadGuildParticipants(guild.value.id)
 })
 
 function handleMinimize() {
-  router.push(`/servers/${guildId.value}/${channelId.value}`)
+  const slug = guild.value?.slug || routeGuildIdentifier.value
+  router.push(ROUTES.server(slug, channelId.value))
 }
 </script>
 
