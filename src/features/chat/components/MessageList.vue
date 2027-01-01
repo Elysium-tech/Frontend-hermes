@@ -179,12 +179,7 @@ onMounted(() => scrollToBottom())
       </template>
     </div>
 
-    <Transition
-      enter-active-class="transition duration-150"
-      enter-from-class="opacity-0 translate-y-1"
-      leave-active-class="transition duration-100"
-      leave-to-class="opacity-0"
-    >
+    <Transition name="motion-fade">
       <button
         v-if="showJump"
         type="button"

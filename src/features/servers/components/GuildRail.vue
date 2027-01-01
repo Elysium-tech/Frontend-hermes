@@ -41,7 +41,7 @@ const emit = defineEmits<{
       :aria-current="guild.id === activeGuildId ? 'true' : undefined"
       :class="
         cn(
-          'focus-brand text-muted-foreground group relative flex h-11 w-11 items-center justify-center rounded-full bg-muted text-sm font-bold transition-[border-radius,background-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:rounded-2xl hover:bg-accent hover:text-accent-foreground md:h-12 md:w-12',
+          'focus-brand text-muted-foreground group relative flex h-11 w-11 items-center justify-center rounded-full bg-muted text-sm font-bold motion-control hover:rounded-2xl hover:bg-accent hover:text-accent-foreground md:h-12 md:w-12',
           guild.id === activeGuildId && 'rounded-2xl bg-accent text-accent-foreground',
         )
       "
@@ -59,7 +59,7 @@ const emit = defineEmits<{
       type="button"
       title="Criar servidor"
       aria-label="Criar servidor"
-      class="focus-brand text-muted-foreground flex h-11 w-11 items-center justify-center rounded-full border border-dashed border-border transition-[border-radius,background-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:rounded-2xl hover:bg-accent hover:text-accent-foreground md:h-12 md:w-12"
+      class="focus-brand text-muted-foreground flex h-11 w-11 items-center justify-center rounded-full border border-dashed border-border motion-control hover:rounded-2xl hover:bg-accent hover:text-accent-foreground md:h-12 md:w-12"
       @click="emit('create')"
     >
       <Plus class="h-5 w-5" />

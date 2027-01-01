@@ -1,0 +1,164 @@
+/*
+ * Motion tokens e primitivas compartilhadas.
+ * Guia completo em docs/MOTION.md.
+ */
+:root {
+  /* Durações: use apenas esta escala. */
+  --motion-duration-fast: 150ms;
+  --motion-duration-base: 220ms;
+  --motion-duration-slow: 320ms;
+  --motion-duration-spatial: 420ms;
+  /* Exceções documentadas: medidor de áudio (dado em tempo real) e highlight de resposta. */
+  --motion-duration-instant: 80ms;
+  --motion-duration-highlight: 1500ms;
+
+  /* Curvas canônicas. */
+  --motion-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --motion-ease-in: cubic-bezier(0.4, 0, 1, 1);
+
+  /* Distâncias/escalas de entrada. */
+  --motion-distance-sm: 4px;
+  --motion-distance-md: 8px;
+  --motion-scale-soft: 0.96;
+
+  /* Compatibilidade com estilos legados. */
+  --ease-out: var(--motion-ease-out);
+}
+
+/* Controles interativos (botões, ícones de ação, linhas clicáveis). */
+.motion-control {
+  transition-property:
+    color, background-color, border-color, border-radius, box-shadow, transform, opacity;
+  transition-duration: var(--motion-duration-fast);
+  transition-timing-function: var(--motion-ease-out);
+}
+
+/* Só propriedades de transformação/opacidade (ícones que giram, chevrons). */
+.motion-transform {
+  transition-property: transform, opacity;
+  transition-duration: var(--motion-duration-fast);
+  transition-timing-function: var(--motion-ease-out);
+}
+
+/* Painéis que mudam de altura/largura (acordeões, chat, colapso do PiP).
+ * Exceção documentada: grid-template-rows/columns podem custar layout no mobile. */
+.motion-panel {
+  transition-property: grid-template-rows, grid-template-columns, opacity;
+  transition-duration: var(--motion-duration-slow);
+  transition-timing-function: var(--motion-ease-out);
+}
+
+/* Troca de ícones (play/pause, mic on/off, chevrons). */
+.motion-icon-enter-active,
+.motion-icon-leave-active {
+  transition:
+    transform var(--motion-duration-fast) var(--motion-ease-out),
+    opacity var(--motion-duration-fast) ease;
+}
+.motion-icon-enter-from {
+  opacity: 0;
+  transform: scale(0.4) rotate(-25deg);
+}
+.motion-icon-leave-to {
+  opacity: 0;
+  transform: scale(0.4) rotate(25deg);
+}
+
+/* Fade simples (badges, textos, botões flutuantes). */
+.motion-fade-enter-active,
+.motion-fade-leave-active {
+  transition: opacity var(--motion-duration-fast) var(--motion-ease-out);
+}
+.motion-fade-enter-from,
+.motion-fade-leave-to {
+  opacity: 0;
+}
+
+/* Popovers, dropdowns, menus e tooltips ancorados. */
+.motion-pop-enter-active,
+.motion-pop-leave-active {
+  transition:
+    opacity var(--motion-duration-fast) ease,
+    transform var(--motion-duration-base) var(--motion-ease-out);
+}
+.motion-pop-enter-from,
+.motion-pop-leave-to {
+  opacity: 0;
+  transform: translateY(var(--motion-distance-md)) scale(0.95);
+}
+
+.motion-slide-up-enter-active,
+.motion-slide-up-leave-active {
+  transition:
+    opacity var(--motion-duration-fast) ease,
+    transform var(--motion-duration-base) var(--motion-ease-out);
+}
+.motion-slide-up-enter-from,
+.motion-slide-up-leave-to {
+  opacity: 0;
+  transform: translateY(var(--motion-distance-md));
+}
+
+.motion-slide-down-enter-active,
+.motion-slide-down-leave-active {
+  transition:
+    opacity var(--motion-duration-fast) ease,
+    transform var(--motion-duration-base) var(--motion-ease-out);
+}
+.motion-slide-down-enter-from,
+.motion-slide-down-leave-to {
+  opacity: 0;
+  transform: translateY(calc(var(--motion-distance-sm) * -1));
+}
+
+/* Overlays/tela cheia (foco, PiP nativo, zoom de superfície). */
+.motion-overlay-enter-active,
+.motion-overlay-leave-active {
+  transition:
+    opacity var(--motion-duration-base) ease,
+    transform var(--motion-duration-slow) var(--motion-ease-out);
+}
+.motion-overlay-enter-from,
+.motion-overlay-leave-to {
+  opacity: 0;
+  transform: scale(var(--motion-scale-soft));
+}
+
+/* Centraliza prefers-reduced-motion: tokens viram instantâneos e entradas
+ * por transform são zeradas. Componentes não devem duplicar a media query. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-duration-fast: 1ms;
+    --motion-duration-base: 1ms;
+    --motion-duration-slow: 1ms;
+    --motion-duration-spatial: 1ms;
+    --motion-duration-instant: 1ms;
+    --motion-duration-highlight: 1ms;
+    --motion-distance-sm: 0px;
+    --motion-distance-md: 0px;
+  }
+
+  .motion-icon-enter-from,
+  .motion-icon-leave-to,
+  .motion-fade-enter-from,
+  .motion-fade-leave-to,
+  .motion-pop-enter-from,
+  .motion-pop-leave-to,
+  .motion-slide-up-enter-from,
+  .motion-slide-up-leave-to,
+  .motion-slide-down-enter-from,
+  .motion-slide-down-leave-to,
+  .motion-overlay-enter-from,
+  .motion-overlay-leave-to {
+    transform: none;
+    opacity: 1;
+  }
+
+  /* Animações decorativas em loop não rodam com movimento reduzido. */
+  .animate-ping,
+  .animate-pulse,
+  .animate-bounce {
+    animation: none !important;
+  }
+}

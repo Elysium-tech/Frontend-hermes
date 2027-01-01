@@ -37,6 +37,7 @@ import { useNotifications } from '@/features/notifications/services/useNotificat
 import { useNativeCallNotification } from '@/features/calls/services/useNativeCallNotification'
 import type { AudioAttachment } from '@/shared/types/audio'
 import { DEFAULT_DOCUMENT_TITLE, formatDocumentTitle } from '@/shared/utils/document-title'
+import { animateFlipFromRect } from '@/shared/motion'
 import { ROUTES } from '@/shared/constants/routes'
 
 const props = defineProps<{ serverSlug?: string; channelId?: string }>()
@@ -69,46 +70,18 @@ const enteringCall = ref(false)
 const callFullscreen = ref(false)
 
 /**
- * Alterna entre o PiP (dock) e a chamada em tela cheia com um FLIP suave:
- * mede o retângulo atual, troca o modo e anima o novo overlay do retângulo
- * anterior até o destino (expansão a partir do canto / recolhimento de volta).
+ * Alterna entre o PiP (dock) e a chamada em tela cheia com um FLIP suave.
+ * O helper compartilhado concentra duração/easing/reduced-motion (docs/MOTION.md).
  */
 async function setCallFullscreen(next: boolean) {
   if (callFullscreen.value === next) return
-  const reduceMotion =
-    typeof window !== 'undefined' &&
-    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-  const previous = reduceMotion ? null : document.querySelector<HTMLElement>('.call-surface')
+  const previous = document.querySelector<HTMLElement>('.call-surface')
   const first = previous?.getBoundingClientRect() ?? null
   callFullscreen.value = next
   await nextTick()
   if (!first) return
   const surface = document.querySelector<HTMLElement>('.call-surface')
-  if (!surface || typeof surface.animate !== 'function') return
-  const last = surface.getBoundingClientRect()
-  if (!last.width || !last.height) return
-  const translateX = first.left - last.left
-  const translateY = first.top - last.top
-  const scaleX = first.width / last.width
-  const scaleY = first.height / last.height
-  surface.animate(
-    [
-      {
-        transformOrigin: 'top left',
-        transform: `translate(${translateX}px, ${translateY}px) scale(${scaleX}, ${scaleY})`,
-        opacity: 0.85,
-      },
-      {
-        transformOrigin: 'top left',
-        transform: 'translate(0, 0) scale(1, 1)',
-        opacity: 1,
-      },
-    ],
-    {
-      duration: next ? 430 : 380,
-      easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-    },
-  )
+  if (surface) animateFlipFromRect(first, surface, { opacityFrom: 0.85 })
 }
 
 const routeServerSlug = computed(

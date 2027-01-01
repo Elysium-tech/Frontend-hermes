@@ -515,14 +515,14 @@ onBeforeUnmount(() => {
         <button
           v-if="call.phase === 'active'"
           type="button"
-          class="focus-brand flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg transition-all duration-200 ease-out hover:scale-105 hover:bg-white/10 hover:text-white active:scale-90"
+          class="motion-control focus-brand flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg hover:scale-105 hover:bg-white/10 hover:text-white active:scale-90"
           :class="soundsOn ? 'text-neutral-300' : 'text-neutral-500'"
           :aria-label="soundsOn ? 'Desativar sons da chamada' : 'Ativar sons da chamada'"
           :aria-pressed="soundsOn"
           v-tooltip="soundsOn ? 'Desativar sons da chamada' : 'Ativar sons da chamada'"
           @click="onToggleSounds"
         >
-          <Transition name="icon-pop" mode="out-in">
+          <Transition name="motion-icon" mode="out-in">
             <Volume2 v-if="soundsOn" key="on" class="h-4 w-4" />
             <VolumeX v-else key="off" class="h-4 w-4" />
           </Transition>
@@ -530,7 +530,7 @@ onBeforeUnmount(() => {
         <span v-if="call.phase === 'active'" class="relative inline-flex">
           <button
             type="button"
-            class="focus-brand flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-neutral-300 transition-all duration-200 ease-out hover:scale-105 hover:bg-white/10 hover:text-white active:scale-90"
+            class="motion-control focus-brand flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-neutral-300 hover:scale-105 hover:bg-white/10 hover:text-white active:scale-90"
             :class="chatVisible && 'bg-white/10 text-white shadow-[0_0_14px_-4px_rgba(255,255,255,0.45)]'"
             :aria-label="
               chatVisible
@@ -556,7 +556,7 @@ onBeforeUnmount(() => {
         <button
           v-if="isDock"
           type="button"
-          class="focus-brand flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-neutral-300 transition-all duration-200 ease-out hover:scale-105 hover:bg-white/10 hover:text-white active:scale-90"
+          class="motion-control focus-brand flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-neutral-300 hover:scale-105 hover:bg-white/10 hover:text-white active:scale-90"
           aria-label="Expandir chamada"
           v-tooltip="'Expandir chamada'"
           @click="emit('expand')"
@@ -566,13 +566,13 @@ onBeforeUnmount(() => {
         <button
           v-if="isDock && call.phase === 'active'"
           type="button"
-          class="focus-brand flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-neutral-300 transition-all duration-200 ease-out hover:scale-105 hover:bg-white/10 hover:text-white active:scale-90"
+          class="motion-control focus-brand flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-neutral-300 hover:scale-105 hover:bg-white/10 hover:text-white active:scale-90"
           :aria-label="collapsed ? 'Expandir painel' : 'Recolher painel'"
           :aria-expanded="!collapsed"
           v-tooltip="collapsed ? 'Expandir painel' : 'Recolher painel'"
           @click="collapsed = !collapsed"
         >
-          <Transition name="icon-pop" mode="out-in">
+          <Transition name="motion-icon" mode="out-in">
             <ChevronUp v-if="collapsed" key="up" class="h-4 w-4" />
             <ChevronDown v-else key="down" class="h-4 w-4" />
           </Transition>
@@ -672,7 +672,7 @@ onBeforeUnmount(() => {
         <div
           class="grid min-h-0 flex-1"
           :class="[
-            isDock && 'transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
+            isDock && 'motion-panel',
             isDock && collapsed
               ? 'pointer-events-none grid-rows-[0fr] opacity-0'
               : 'grid-rows-[1fr] opacity-100',
@@ -821,11 +821,9 @@ onBeforeUnmount(() => {
         </div>
 
         <div
-          class="grid min-h-0 overflow-hidden duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+          class="motion-panel grid min-h-0 overflow-hidden"
           :class="[
-            isDock
-              ? 'transition-[grid-template-rows,opacity]'
-              : 'h-full transition-[grid-template-columns,opacity]',
+            !isDock && 'h-full',
             isDock
               ? showChat
                 ? 'grid-rows-[1fr]'
@@ -881,7 +879,7 @@ onBeforeUnmount(() => {
     >
       <button
         type="button"
-        class="focus-brand flex cursor-pointer items-center justify-center rounded-full transition-all duration-200 ease-out hover:scale-105 hover:bg-white/20 active:scale-90"
+        class="motion-control focus-brand flex cursor-pointer items-center justify-center rounded-full hover:scale-105 hover:bg-white/20 active:scale-90"
         :class="[
           isDock ? 'h-10 w-10' : 'h-12 w-12',
           !call.micOn
@@ -893,7 +891,7 @@ onBeforeUnmount(() => {
         v-tooltip="call.micOn ? 'Desligar microfone' : 'Ligar microfone'"
         @click="call.toggleMic()"
       >
-        <Transition name="icon-pop" mode="out-in">
+        <Transition name="motion-icon" mode="out-in">
           <MicOff v-if="!call.micOn" key="off" class="h-5 w-5" />
           <Mic v-else key="on" class="h-5 w-5" />
         </Transition>
@@ -901,7 +899,7 @@ onBeforeUnmount(() => {
       <div ref="noisePanelRef" class="relative">
         <button
           type="button"
-          class="focus-brand flex cursor-pointer items-center justify-center rounded-full transition-all duration-200 ease-out hover:scale-105 hover:bg-white/20 active:scale-90"
+          class="motion-control focus-brand flex cursor-pointer items-center justify-center rounded-full hover:scale-105 hover:bg-white/20 active:scale-90"
           :class="[
             isDock ? 'h-10 w-10' : 'h-12 w-12',
             call.noiseSuppressionEnabled && call.noiseSuppressionSupported
@@ -916,7 +914,7 @@ onBeforeUnmount(() => {
           v-tooltip="noiseSuppressionLabel"
           @click="noisePanelOpen = !noisePanelOpen"
         >
-          <Transition name="icon-pop" mode="out-in">
+          <Transition name="motion-icon" mode="out-in">
             <AudioLines
               :key="call.noiseSuppressionEnabled ? 'on' : 'off'"
               class="h-5 w-5"
@@ -924,12 +922,12 @@ onBeforeUnmount(() => {
           </Transition>
         </button>
 
-        <Transition name="call-popover">
+        <Transition name="motion-pop">
           <div
             v-if="noisePanelOpen"
             role="dialog"
             aria-label="Configurações de redução de ruído"
-            class="absolute bottom-full left-1/2 z-50 mb-3 -ml-36 w-72 rounded-xl border border-white/10 bg-neutral-950/95 p-3 text-white shadow-2xl backdrop-blur"
+            class="absolute bottom-full left-1/2 z-50 mb-3 -ml-36 w-72 origin-bottom rounded-xl border border-white/10 bg-neutral-950/95 p-3 text-white shadow-2xl backdrop-blur"
           >
             <div class="flex items-start justify-between gap-3">
               <div class="min-w-0">
@@ -983,7 +981,7 @@ onBeforeUnmount(() => {
                   v-for="preset in noisePresets"
                   :key="preset.id"
                   type="button"
-                  class="truncate rounded-md px-1.5 py-1.5 text-[11px] font-semibold transition-all duration-200 ease-out active:scale-95"
+                  class="truncate rounded-md px-1.5 py-1.5 text-[11px] font-semibold motion-control active:scale-95"
                   :class="
                     call.noiseSuppressionPreset === preset.id
                       ? 'bg-emerald-500/20 text-emerald-300 shadow-[0_0_14px_-4px_rgba(52,211,153,0.6)]'
@@ -1011,7 +1009,7 @@ onBeforeUnmount(() => {
       </div>
       <button
         type="button"
-        class="focus-brand flex cursor-pointer items-center justify-center rounded-full transition-all duration-200 ease-out hover:scale-105 hover:bg-white/20 active:scale-90"
+        class="motion-control focus-brand flex cursor-pointer items-center justify-center rounded-full hover:scale-105 hover:bg-white/20 active:scale-90"
         :class="[
           isDock ? 'h-10 w-10' : 'h-12 w-12',
           !call.camOn
@@ -1023,7 +1021,7 @@ onBeforeUnmount(() => {
         v-tooltip="call.camOn ? 'Desligar câmera' : 'Ligar câmera'"
         @click="call.toggleCam()"
       >
-        <Transition name="icon-pop" mode="out-in">
+        <Transition name="motion-icon" mode="out-in">
           <VideoOff v-if="!call.camOn" key="off" class="h-5 w-5" />
           <Video v-else key="on" class="h-5 w-5" />
         </Transition>
@@ -1031,7 +1029,7 @@ onBeforeUnmount(() => {
       <button
         v-if="canShareScreen"
         type="button"
-        class="focus-brand flex cursor-pointer items-center justify-center rounded-full transition-all duration-200 ease-out hover:scale-105 hover:bg-white/20 active:scale-90"
+        class="motion-control focus-brand flex cursor-pointer items-center justify-center rounded-full hover:scale-105 hover:bg-white/20 active:scale-90"
         :class="[
           isDock ? 'h-10 w-10' : 'h-12 w-12',
           call.sharing
@@ -1043,14 +1041,14 @@ onBeforeUnmount(() => {
         v-tooltip="call.sharing ? 'Parar compartilhamento' : 'Compartilhar tela'"
         @click="call.sharing ? call.stopScreenShare() : call.startScreenShare()"
       >
-        <Transition name="icon-pop" mode="out-in">
+        <Transition name="motion-icon" mode="out-in">
           <MonitorOff v-if="call.sharing" key="on" class="h-5 w-5" />
           <MonitorUp v-else key="off" class="h-5 w-5" />
         </Transition>
       </button>
       <button
         type="button"
-        class="focus-brand flex cursor-pointer items-center justify-center rounded-full bg-red-500 text-white transition-all duration-200 ease-out hover:scale-105 hover:bg-red-600 hover:shadow-[0_0_22px_-4px_rgba(239,68,68,0.8)] active:scale-90"
+        class="motion-control focus-brand flex cursor-pointer items-center justify-center rounded-full bg-red-500 text-white hover:scale-105 hover:bg-red-600 hover:shadow-[0_0_22px_-4px_rgba(239,68,68,0.8)] active:scale-90"
         :class="isDock ? 'h-10 w-10' : 'h-12 w-12'"
         aria-label="Encerrar chamada"
         v-tooltip="'Encerrar chamada'"
@@ -1255,28 +1253,11 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.icon-pop-enter-active,
-.icon-pop-leave-active {
-  transition:
-    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 140ms ease;
-}
-
-.icon-pop-enter-from {
-  opacity: 0;
-  transform: scale(0.4) rotate(-25deg);
-}
-
-.icon-pop-leave-to {
-  opacity: 0;
-  transform: scale(0.4) rotate(25deg);
-}
-
 .focus-overlay-enter-active,
 .focus-overlay-leave-active {
   transition:
-    opacity 260ms ease,
-    transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+    opacity var(--motion-duration-base) ease,
+    transform var(--motion-duration-slow) var(--motion-ease-out);
 }
 
 .focus-overlay-enter-from,
@@ -1288,40 +1269,13 @@ onBeforeUnmount(() => {
 .focus-overlay-enter-active .focus-stage,
 .focus-overlay-leave-active .focus-stage {
   transition:
-    transform 420ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 320ms ease;
+    transform var(--motion-duration-spatial) var(--motion-ease-out),
+    opacity var(--motion-duration-slow) ease;
 }
 
 .focus-overlay-enter-from .focus-stage,
 .focus-overlay-leave-to .focus-stage {
   opacity: 0.4;
   transform: scale(0.94);
-}
-
-.call-popover-enter-active,
-.call-popover-leave-active {
-  transition:
-    opacity 180ms ease,
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
-  transform-origin: bottom center;
-}
-
-.call-popover-enter-from,
-.call-popover-leave-to {
-  opacity: 0;
-  transform: translateY(8px) scale(0.95);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .icon-pop-enter-active,
-  .icon-pop-leave-active,
-  .focus-overlay-enter-active,
-  .focus-overlay-leave-active,
-  .focus-overlay-enter-active .focus-stage,
-  .focus-overlay-leave-active .focus-stage,
-  .call-popover-enter-active,
-  .call-popover-leave-active {
-    transition-duration: 1ms;
-  }
 }
 </style>

@@ -291,9 +291,9 @@ const hasMainVideo = computed(() => {
 <style scoped>
 .pip-btn {
   transition:
-    transform 150ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
-    background-color 150ms ease,
-    color 150ms ease;
+    transform var(--motion-duration-fast) var(--motion-ease-out),
+    background-color var(--motion-duration-fast) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .pip-btn:active {
@@ -302,8 +302,8 @@ const hasMainVideo = computed(() => {
 
 .pip-chrome {
   transition:
-    opacity 180ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
-    transform 180ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+    opacity var(--motion-duration-base) var(--motion-ease-out),
+    transform var(--motion-duration-base) var(--motion-ease-out);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -326,18 +326,4 @@ const hasMainVideo = computed(() => {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .pip-btn,
-  .pip-chrome {
-    transition: opacity 150ms ease;
-  }
-
-  .pip-btn:active,
-  .pip-auto-hide .pip-chrome-top,
-  .pip-auto-hide .pip-chrome-bottom,
-  .pip-auto-hide:hover .pip-chrome,
-  .pip-auto-hide:focus-within .pip-chrome {
-    transform: none;
-  }
-}
 </style>
