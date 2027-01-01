@@ -36,6 +36,7 @@ import { useAuthStore } from '@/features/auth/state/useAuthStore'
 import { useNotifications } from '@/features/notifications/services/useNotifications'
 import { useNativeCallNotification } from '@/features/calls/services/useNativeCallNotification'
 import type { AudioAttachment } from '@/shared/types/audio'
+import { DEFAULT_DOCUMENT_TITLE, formatDocumentTitle } from '@/shared/utils/document-title'
 
 const props = defineProps<{ serverId?: string; channelId?: string }>()
 
@@ -53,7 +54,13 @@ const showMembers = ref(true)
 const drawer = ref<'channels' | 'members' | null>(null)
 const showCreateGuild = ref(false)
 const showCreateChannel = ref(false)
-const replyTo = ref<{ author: string; excerpt: string } | null>(null)
+const replyTo = ref<{
+  messageId: string
+  author: string
+  excerpt: string
+  avatar?: string
+  color?: string | null
+} | null>(null)
 const composer = ref<{ focus: () => void } | null>(null)
 const initializing = ref(true)
 const pendingCallChannelId = ref<string | null>(null)
@@ -129,6 +136,29 @@ const activeChannel = computed(() =>
     .find((channel) => channel.id === servers.activeChannelId),
 )
 const hasMoreMessages = computed(() => Boolean(chat.nextCursor[chat.activeChannelId]))
+
+const totalUnreadCount = computed(() =>
+  servers.rawGuilds.reduce(
+    (total, guild) =>
+      total + guild.channels.reduce((sum, channel) => sum + (channel.unreadCount ?? 0), 0),
+    0,
+  ),
+)
+const pageTitle = computed(() =>
+  formatDocumentTitle({
+    unreadCount: totalUnreadCount.value,
+    channelName: activeChannel.value?.name,
+    guildName: servers.activeGuild?.name,
+  }),
+)
+
+watch(
+  pageTitle,
+  (title) => {
+    if (typeof document !== 'undefined') document.title = title
+  },
+  { immediate: true },
+)
 const membersOpen = computed(() =>
   isDesktop.value ? showMembers.value : drawer.value === 'members',
 )
@@ -162,12 +192,24 @@ const callGuildName = computed(
   () => servers.rawGuilds.find((item) => item.id === call.guildId)?.name ?? '',
 )
 
+function isChatWindowActive(): boolean {
+  if (typeof document === 'undefined') return true
+  return document.visibilityState === 'visible' && document.hasFocus()
+}
+
+function markActiveChannelRead() {
+  const channelId = chat.activeChannelId
+  if (!channelId || !isChatWindowActive()) return
+  void servers.markChannelRead(channelId, chat.messages.at(-1)?.id)
+}
+
 async function activate(guildId: string, channelId: string) {
   servers.selectGuild(guildId)
   servers.selectChannel(channelId)
   void call.loadGuildParticipants(guildId)
   if (!channelId) return
   await Promise.all([chat.setActive(channelId), members.load(channelId)])
+  markActiveChannelRead()
 }
 
 function resolveOrRedirect(): { guildId: string; channelId: string } | null {
@@ -197,14 +239,27 @@ onMounted(() => {
   unbindGuildEvents = onGuildEvent((event) => {
     void handleGuildEvent(event)
   })
+  document.addEventListener('visibilitychange', markActiveChannelRead)
+  window.addEventListener('focus', markActiveChannelRead)
   void init()
 })
 
 onBeforeUnmount(() => {
   unbindGuildEvents?.()
   unbindGuildEvents = null
+  document.removeEventListener('visibilitychange', markActiveChannelRead)
+  window.removeEventListener('focus', markActiveChannelRead)
+  if (typeof document !== 'undefined') document.title = DEFAULT_DOCUMENT_TITLE
   if (feedbackTimer) clearTimeout(feedbackTimer)
 })
+
+watch(
+  [() => chat.activeChannelId, () => chat.messages.at(-1)?.id],
+  ([channelId]) => {
+    if (!channelId) return
+    markActiveChannelRead()
+  },
+)
 
 watch(isDesktop, (desktop) => {
   if (desktop) drawer.value = null
@@ -300,14 +355,24 @@ async function onEnterCall() {
 }
 
 async function onSend(content: string) {
-  await chat.sendActive(content)
+  const replyId = replyTo.value?.messageId ?? null
+  replyTo.value = null
+  await chat.sendActive(content, replyId)
 }
 
 async function onSendAudio(audio: AudioAttachment) {
-  await chat.sendAudio(audio, chat.activeChannelId)
+  const replyId = replyTo.value?.messageId ?? null
+  replyTo.value = null
+  await chat.sendAudio(audio, chat.activeChannelId, replyId)
 }
 
-function onReply(payload: { author: string; excerpt: string }) {
+function onReply(payload: {
+  messageId: string
+  author: string
+  excerpt: string
+  avatar?: string
+  color?: string | null
+}) {
   replyTo.value = payload
   composer.value?.focus()
 }

@@ -11,6 +11,10 @@ import Avatar from '@/shared/components/ui/Avatar.vue'
 import Badge from '@/shared/components/ui/Badge.vue'
 import { cn } from '@/shared/utils/cn'
 import { userColor } from '@/shared/utils/user-color'
+import {
+  anchorRectFromTarget,
+  useProfileModalStore,
+} from '@/features/profile/state/useProfileModalStore'
 
 interface MemberAction {
   key: string
@@ -44,6 +48,23 @@ const emit = defineEmits<{
 }>()
 
 const openMenuFor = ref<string | null>(null)
+const profileModal = useProfileModalStore()
+
+function openProfile(member: Member, event?: MouseEvent) {
+  profileModal.openProfile(
+    member.id,
+    {
+      name: member.name,
+      username: member.username,
+      avatarUrl: member.avatarUrl,
+      color: member.color,
+      role: member.role,
+      roleLabel: member.roleLabel,
+      presence: member.presence,
+    },
+    anchorRectFromTarget(event?.currentTarget ?? null),
+  )
+}
 
 const total = computed(() =>
   props.groups.reduce((sum, group) => sum + group.members.length, 0),
@@ -149,24 +170,31 @@ function actionsFor(member: Member): MemberAction[] {
               class="group hover:bg-accent/50 flex min-h-11 items-center gap-2 rounded-lg px-2 py-1.5"
               :class="member.presence === 'offline' && 'opacity-55'"
             >
-              <Avatar
-                :src="member.avatarUrl ?? undefined"
-                :fallback="member.fallback"
-                class="h-8 w-8 text-[11px]"
-                :status="member.presence"
-              />
-              <div class="min-w-0 flex-1 leading-tight">
-                <p
-                  class="flex items-center gap-1.5 truncate text-[13px] font-semibold"
-                  :style="{ color: userColor(member.id, member.color) }"
-                >
-                  {{ member.name }}
-                  <Badge v-if="member.bot" variant="secondary">APP</Badge>
-                </p>
-                <p v-if="member.roleLabel" class="text-muted-foreground truncate text-[11px]">
-                  {{ member.roleLabel }}
-                </p>
-              </div>
+              <button
+                type="button"
+                class="focus-brand flex min-w-0 flex-1 items-center gap-2 rounded-lg text-left"
+                :aria-label="`Ver perfil de ${member.name}`"
+                @click="openProfile(member, $event)"
+              >
+                <Avatar
+                  :src="member.avatarUrl ?? undefined"
+                  :fallback="member.fallback"
+                  class="h-8 w-8 text-[11px]"
+                  :status="member.presence"
+                />
+                <div class="min-w-0 flex-1 leading-tight">
+                  <p
+                    class="flex items-center gap-1.5 truncate text-[13px] font-semibold"
+                    :style="{ color: userColor(member.id, member.color) }"
+                  >
+                    {{ member.name }}
+                    <Badge v-if="member.bot" variant="secondary">APP</Badge>
+                  </p>
+                  <p v-if="member.roleLabel" class="text-muted-foreground truncate text-[11px]">
+                    {{ member.roleLabel }}
+                  </p>
+                </div>
+              </button>
               <button
                 v-if="actionsFor(member).length"
                 type="button"
