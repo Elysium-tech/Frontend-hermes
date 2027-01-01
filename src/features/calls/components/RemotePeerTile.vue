@@ -61,7 +61,7 @@ function onVolume(source: CallAudioSource, event: Event) {
 <template>
   <div
     ref="tile"
-    class="relative rounded-xl transition-all duration-300 ease-out"
+    class="relative rounded-xl motion-control"
     :class="
       speaking
         ? 'ring-2 ring-emerald-400 shadow-[0_0_24px_-6px_rgba(52,211,153,0.55)]'
@@ -131,7 +131,7 @@ function onVolume(source: CallAudioSource, event: Event) {
       <button
         v-if="sharing"
         type="button"
-        class="focus-brand absolute top-2 right-2 flex h-8 w-8 items-center justify-center rounded-lg bg-black/60 text-white transition-all duration-200 ease-out hover:scale-110 hover:bg-black/80 active:scale-90"
+        class="focus-brand absolute top-2 right-2 flex h-8 w-8 items-center justify-center rounded-lg bg-black/60 text-white motion-control hover:scale-110 hover:bg-black/80 active:scale-90"
         :aria-label="`Ver tela de ${label()} em tela cheia`"
         v-tooltip="`Focar tela de ${label()}`"
         @click="emit('focus-share', userId)"
@@ -141,7 +141,7 @@ function onVolume(source: CallAudioSource, event: Event) {
 
       <button
         type="button"
-        class="focus-brand absolute right-2 bottom-2 flex h-8 w-8 items-center justify-center rounded-lg bg-black/60 text-white transition-all duration-200 ease-out hover:scale-110 hover:bg-black/80 active:scale-90"
+        class="focus-brand absolute right-2 bottom-2 flex h-8 w-8 items-center justify-center rounded-lg bg-black/60 text-white motion-control hover:scale-110 hover:bg-black/80 active:scale-90"
         :class="showAudio && 'bg-black/85'"
         :aria-label="`Controle de áudio de ${label()} (só para você)`"
         :aria-expanded="showAudio"
@@ -153,10 +153,10 @@ function onVolume(source: CallAudioSource, event: Event) {
       </button>
     </div>
 
-    <Transition name="audio-popover">
+    <Transition name="motion-pop">
       <div
         v-if="showAudio"
-        class="absolute right-2 bottom-12 z-30 w-64 rounded-xl border border-white/10 bg-neutral-950/95 p-3 text-white shadow-2xl"
+        class="absolute right-2 bottom-12 z-30 w-64 origin-bottom-right rounded-xl border border-white/10 bg-neutral-950/95 p-3 text-white shadow-2xl"
         role="group"
         :aria-label="`Áudio de ${label()}`"
         @click.stop
@@ -251,26 +251,3 @@ function onVolume(source: CallAudioSource, event: Event) {
     </Transition>
   </div>
 </template>
-
-<style scoped>
-.audio-popover-enter-active,
-.audio-popover-leave-active {
-  transition:
-    opacity 180ms ease,
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
-  transform-origin: bottom right;
-}
-
-.audio-popover-enter-from,
-.audio-popover-leave-to {
-  opacity: 0;
-  transform: translateY(8px) scale(0.94);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .audio-popover-enter-active,
-  .audio-popover-leave-active {
-    transition-duration: 1ms;
-  }
-}
-</style>
