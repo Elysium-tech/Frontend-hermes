@@ -1,12 +1,20 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { Check, Copy, Loader2, Reply } from '@lucide/vue'
+import { computed, nextTick, ref } from 'vue'
+import { Check, Copy, Loader2, Pencil, Reply, Trash2 } from '@lucide/vue'
 import type { Message } from '@/features/chat/types/message.schema'
 import AudioMessagePlayer from '@/features/chat/components/AudioMessagePlayer.vue'
 import Avatar from '@/shared/components/ui/Avatar.vue'
 import Badge from '@/shared/components/ui/Badge.vue'
+import Button from '@/shared/components/ui/Button.vue'
+import Modal from '@/shared/components/ui/Modal.vue'
 import { vTooltip } from '@/shared/components/ui/tooltip'
 import { userColor } from '@/shared/utils/user-color'
+import { useAuthStore } from '@/features/auth/state/useAuthStore'
+import { useServersStore } from '@/features/servers/state/useServersStore'
+import { useMembersStore } from '@/features/members/state/useMembersStore'
+import { useChatStore } from '@/features/chat/state/useChatStore'
+import { useProfileModalStore } from '@/features/profile/state/useProfileModalStore'
+import { tokenizeMessageContent } from '@/features/chat/utils/message-tokenizer'
 
 const props = defineProps<{
   message: Message & { pending?: boolean }
@@ -15,8 +23,101 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ (e: 'reply', payload: { author: string; excerpt: string }): void }>()
 
+const auth = useAuthStore()
+const servers = useServersStore()
+const members = useMembersStore()
+const chat = useChatStore()
+const profileModal = useProfileModalStore()
+
 const copied = ref(false)
+const editing = ref(false)
+const draft = ref('')
+const savingEdit = ref(false)
+const editError = ref('')
+const editField = ref<HTMLTextAreaElement | null>(null)
+const confirmDeleteOpen = ref(false)
+const deleting = ref(false)
+const deleteError = ref('')
+
 const dividerLabel = computed(() => props.divider ?? props.message.dateLabel)
+
+const isAuthor = computed(
+  () => Boolean(props.message.authorId && props.message.authorId === auth.user?.id),
+)
+const isPrivileged = computed(() =>
+  ['OWNER', 'ADMIN'].includes((servers.activeRole ?? '').toUpperCase()),
+)
+const canEdit = computed(
+  () =>
+    isAuthor.value &&
+    !props.message.deleted &&
+    !props.message.pending &&
+    !props.message.audio &&
+    props.message.content.length > 0,
+)
+const canDelete = computed(
+  () => !props.message.deleted && !props.message.pending && (isAuthor.value || isPrivileged.value),
+)
+
+const knownUsernames = computed(() => {
+  const set = new Set<string>()
+  for (const member of members.members) {
+    if (member.username) set.add(member.username.toLowerCase())
+  }
+  return set
+})
+
+const tokenLines = computed(() =>
+  props.message.deleted
+    ? []
+    : tokenizeMessageContent(props.message.content, { knownUsernames: knownUsernames.value }),
+)
+
+const editedTooltip = computed(() => {
+  if (!props.message.editedAt) return ''
+  const date = new Date(props.message.editedAt)
+  if (Number.isNaN(date.getTime())) return 'Editada'
+  return `Editada em ${date.toLocaleDateString('pt-BR')} às ${date.toLocaleTimeString('pt-BR', {
+    hour: '2-digit',
+    minute: '2-digit',
+  })}`
+})
+
+function isSelfMention(username: string): boolean {
+  return (auth.user?.username ?? '').toLowerCase() === username.toLowerCase()
+}
+
+function findMemberByUsername(username: string) {
+  const lower = username.toLowerCase()
+  return members.members.find((member) => (member.username ?? '').toLowerCase() === lower)
+}
+
+function openAuthorProfile() {
+  const authorId = props.message.authorId || props.message.author
+  const member = members.members.find((item) => item.id === props.message.authorId)
+  profileModal.openProfile(authorId, {
+    name: props.message.author,
+    username: member?.username,
+    avatarUrl: props.message.avatar ?? member?.avatarUrl ?? null,
+    color: props.message.authorColor ?? member?.color ?? null,
+    role: member?.role,
+    roleLabel: member?.roleLabel,
+    presence: member?.presence,
+  })
+}
+
+function openMentionProfile(username: string) {
+  const member = findMemberByUsername(username)
+  profileModal.openProfile(member?.id ?? username, {
+    name: member?.name ?? username,
+    username: member?.username ?? username,
+    avatarUrl: member?.avatarUrl ?? null,
+    color: member?.color ?? null,
+    role: member?.role,
+    roleLabel: member?.roleLabel,
+    presence: member?.presence ?? null,
+  })
+}
 
 async function copyText() {
   const text =
@@ -45,6 +146,77 @@ function reply() {
     excerpt: excerpt.slice(0, 120),
   })
 }
+
+async function beginEdit() {
+  if (!canEdit.value) return
+  draft.value = props.message.content.join('\n')
+  editError.value = ''
+  editing.value = true
+  await nextTick()
+  editField.value?.focus()
+  editField.value?.select()
+}
+
+function cancelEdit() {
+  editing.value = false
+  draft.value = ''
+  editError.value = ''
+}
+
+async function saveEdit() {
+  if (savingEdit.value) return
+  const text = draft.value.trim()
+  if (!text) {
+    editError.value = 'Digite uma mensagem'
+    return
+  }
+  savingEdit.value = true
+  editError.value = ''
+  const ok = await chat.editMessage(props.message.id, text)
+  savingEdit.value = false
+  if (ok) {
+    editing.value = false
+    draft.value = ''
+  } else {
+    editError.value = chat.error || 'Não foi possível editar a mensagem'
+  }
+}
+
+function onEditKeydown(event: KeyboardEvent) {
+  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    event.preventDefault()
+    void saveEdit()
+    return
+  }
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    cancelEdit()
+  }
+}
+
+function askDelete() {
+  if (!canDelete.value) return
+  deleteError.value = ''
+  confirmDeleteOpen.value = true
+}
+
+function closeDeleteModal() {
+  if (deleting.value) return
+  confirmDeleteOpen.value = false
+}
+
+async function confirmDelete() {
+  if (deleting.value) return
+  deleting.value = true
+  deleteError.value = ''
+  const ok = await chat.deleteMessage(props.message.id)
+  deleting.value = false
+  if (ok) {
+    confirmDeleteOpen.value = false
+  } else {
+    deleteError.value = chat.error || 'Não foi possível apagar a mensagem'
+  }
+}
 </script>
 
 <template>
@@ -61,12 +233,19 @@ function reply() {
     >
       <div class="flex gap-3">
         <div class="flex w-10 shrink-0 justify-center">
-          <Avatar
+          <button
             v-if="!grouped"
-            :src="message.avatar"
-            :fallback="message.fallback"
-            class="h-10 w-10 text-xs"
-          />
+            type="button"
+            class="focus-brand h-10 w-10 shrink-0 rounded-full"
+            :aria-label="`Ver perfil de ${message.author}`"
+            @click="openAuthorProfile"
+          >
+            <Avatar
+              :src="message.avatar"
+              :fallback="message.fallback"
+              class="h-10 w-10 text-xs"
+            />
+          </button>
           <span
             v-else
             class="text-muted-foreground pt-1 text-[10px] opacity-0 transition-opacity group-hover:opacity-100"
@@ -77,17 +256,29 @@ function reply() {
 
         <div class="min-w-0 flex-1">
           <div v-if="!grouped" class="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span
-              class="text-[15px] font-semibold"
+            <button
+              type="button"
+              class="focus-brand rounded text-[15px] font-semibold hover:underline"
               :style="{ color: userColor(message.authorId || message.author, message.authorColor) }"
+              :aria-label="`Ver perfil de ${message.author}`"
+              @click="openAuthorProfile"
             >
               {{ message.author }}
-            </span>
+            </button>
             <Badge v-if="message.isDev" variant="brand">DEV</Badge>
             <Badge v-for="badge in message.badges" :key="badge" variant="secondary">
               {{ badge }}
             </Badge>
             <span class="text-muted-foreground text-[11px]">{{ message.timestamp }}</span>
+            <span
+              v-if="message.editedAt"
+              class="text-muted-foreground inline-flex items-center gap-1 text-[10px]"
+              :title="editedTooltip"
+              :aria-label="editedTooltip"
+            >
+              <Pencil class="h-3 w-3" />
+              Editada
+            </span>
             <span v-if="message.isNew" class="text-brand-text text-[10px] font-bold">NOVO</span>
             <span
               v-if="message.pending"
@@ -99,42 +290,119 @@ function reply() {
           </div>
 
           <div
-            v-if="message.image"
-            class="border-border mt-1 mb-1 max-w-lg overflow-hidden rounded-xl border"
+            v-if="message.deleted"
+            class="text-muted-foreground mt-0.5 flex items-center gap-1.5 text-sm italic"
           >
-            <img :src="message.image" alt="Imagem enviada" class="max-h-80 w-full object-cover" />
+            <Trash2 class="h-3.5 w-3.5 shrink-0" />
+            <span>Mensagem apagada</span>
           </div>
 
-          <AudioMessagePlayer
-            v-if="message.audio"
-            :src="message.audio.url"
-            :duration-ms="message.audio.durationMs"
-            class="mt-1.5 mb-1"
-          />
-
-          <p
-            v-for="(line, index) in message.content"
-            :key="index"
-            class="text-foreground/90 text-[15px] leading-relaxed break-words whitespace-pre-wrap"
-          >
-            {{ line }}
-          </p>
-
-          <div v-if="message.reactions.length" class="mt-1 flex flex-wrap gap-1">
-            <span
-              v-for="reaction in message.reactions"
-              :key="reaction.emoji"
-              class="bg-brand-soft text-brand-text border-brand/20 inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs"
+          <template v-else>
+            <div
+              v-if="message.image"
+              class="border-border mt-1 mb-1 max-w-lg overflow-hidden rounded-xl border"
             >
-              {{ reaction.emoji }}
-              <span v-if="reaction.count" class="text-[10px] font-semibold">{{ reaction.count }}</span>
-            </span>
-          </div>
+              <img :src="message.image" alt="Imagem enviada" class="max-h-80 w-full object-cover" />
+            </div>
+
+            <AudioMessagePlayer
+              v-if="message.audio"
+              :src="message.audio.url"
+              :duration-ms="message.audio.durationMs"
+              class="mt-1.5 mb-1"
+            />
+
+            <form v-if="editing" class="mt-1.5 space-y-2" @submit.prevent="saveEdit">
+              <textarea
+                ref="editField"
+                v-model="draft"
+                rows="2"
+                maxlength="2000"
+                aria-label="Editar mensagem"
+                class="border-input bg-background text-foreground focus-brand max-h-60 min-h-16 w-full resize-y rounded-lg border px-3 py-2 text-[15px] leading-relaxed focus:border-ring focus:outline-none"
+                @keydown="onEditKeydown"
+              />
+              <div class="flex flex-wrap items-center gap-2">
+                <Button type="submit" size="sm" :disabled="savingEdit || !draft.trim()">
+                  {{ savingEdit ? 'Salvando...' : 'Salvar' }}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  :disabled="savingEdit"
+                  @click="cancelEdit"
+                >
+                  Cancelar
+                </Button>
+                <span v-if="editError" class="text-destructive text-xs">{{ editError }}</span>
+              </div>
+            </form>
+
+            <template v-else>
+              <p
+                v-for="(line, index) in tokenLines"
+                :key="index"
+                class="text-foreground/90 text-[15px] leading-relaxed break-words whitespace-pre-wrap"
+              >
+                <template v-for="(token, tokenIndex) in line" :key="tokenIndex">
+                  <a
+                    v-if="token.type === 'link'"
+                    :href="token.href"
+                    target="_blank"
+                    rel="noopener noreferrer nofollow"
+                    class="text-brand-text font-medium break-all underline underline-offset-2 transition-opacity hover:opacity-80"
+                    :title="token.href"
+                    @click.stop
+                  >
+                    {{ token.text }}
+                  </a>
+                  <button
+                    v-else-if="token.type === 'mention'"
+                    type="button"
+                    class="focus-brand inline rounded px-1 py-0.5 font-semibold transition hover:brightness-95"
+                    :class="
+                      isSelfMention(token.username)
+                        ? 'bg-presence-online/20 text-presence-online'
+                        : 'bg-brand-soft text-brand-text'
+                    "
+                    :aria-label="`Ver perfil de @${token.username}`"
+                    @click.stop="openMentionProfile(token.username)"
+                  >
+                    {{ token.text }}
+                  </button>
+                  <template v-else>{{ token.text }}</template>
+                </template>
+              </p>
+              <span
+                v-if="message.editedAt && grouped"
+                class="text-muted-foreground mt-0.5 inline-flex items-center gap-1 text-[10px]"
+                :title="editedTooltip"
+                :aria-label="editedTooltip"
+              >
+                <Pencil class="h-3 w-3" />
+                Editada
+              </span>
+            </template>
+
+            <div v-if="message.reactions.length" class="mt-1 flex flex-wrap gap-1">
+              <span
+                v-for="reaction in message.reactions"
+                :key="reaction.emoji"
+                class="bg-brand-soft text-brand-text border-brand/20 inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs"
+              >
+                {{ reaction.emoji }}
+                <span v-if="reaction.count" class="text-[10px] font-semibold">
+                  {{ reaction.count }}
+                </span>
+              </span>
+            </div>
+          </template>
         </div>
       </div>
 
       <div
-        v-if="!message.pending"
+        v-if="!message.pending && !message.deleted && !editing"
         class="border-border bg-card absolute -top-3 right-2 flex items-center gap-0.5 rounded-lg border p-0.5 opacity-0 shadow-sm transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
       >
         <button
@@ -145,6 +413,26 @@ function reply() {
           @click="reply"
         >
           <Reply class="h-4 w-4" />
+        </button>
+        <button
+          v-if="canEdit"
+          type="button"
+          class="focus-brand text-muted-foreground hover:bg-accent hover:text-foreground flex h-8 w-8 items-center justify-center rounded-md"
+          aria-label="Editar mensagem"
+          v-tooltip="'Editar'"
+          @click="beginEdit"
+        >
+          <Pencil class="h-4 w-4" />
+        </button>
+        <button
+          v-if="canDelete"
+          type="button"
+          class="focus-brand text-muted-foreground hover:bg-accent hover:text-destructive flex h-8 w-8 items-center justify-center rounded-md"
+          aria-label="Apagar mensagem"
+          v-tooltip="'Apagar'"
+          @click="askDelete"
+        >
+          <Trash2 class="h-4 w-4" />
         </button>
         <button
           type="button"
@@ -158,5 +446,23 @@ function reply() {
         </button>
       </div>
     </div>
+
+    <Modal
+      :open="confirmDeleteOpen"
+      title="Apagar mensagem?"
+      description="Essa ação não pode ser desfeita."
+      @close="closeDeleteModal"
+    >
+      <p class="text-muted-foreground text-sm leading-relaxed">
+        A mensagem será removida para todos os participantes do canal.
+      </p>
+      <p v-if="deleteError" class="text-destructive mt-2 text-sm">{{ deleteError }}</p>
+      <template #footer>
+        <Button variant="outline" :disabled="deleting" @click="closeDeleteModal">Cancelar</Button>
+        <Button variant="danger" :disabled="deleting" @click="confirmDelete">
+          {{ deleting ? 'Apagando...' : 'Apagar' }}
+        </Button>
+      </template>
+    </Modal>
   </article>
 </template>

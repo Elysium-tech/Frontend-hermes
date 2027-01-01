@@ -10,6 +10,8 @@ import {
   onChatAck,
   onChatError,
   onChatMessage,
+  onChatMessageDeleted,
+  onChatMessageUpdated,
   onChatStatus,
   onChatTyping,
   sendChatMessage,
@@ -97,6 +99,8 @@ export const useChatStore = defineStore('chat', () => {
       const channelId = raw.channelId ?? activeChannelId.value
       upsertIncoming(channelId, raw)
     })
+    onChatMessageUpdated((raw: BackendMessage) => applyMessageUpdate(raw))
+    onChatMessageDeleted((raw: BackendMessage) => applyMessageUpdate(raw))
     onChatAck((ack) => {
       // Ack chega SOMENTE via callback do emit; valida ok + clientMessageId.
       if (!ack.ok || !ack.clientMessageId) {
@@ -157,6 +161,19 @@ export const useChatStore = defineStore('chat', () => {
       }
     }
     if (mapped.id) lastMessageId.value[channelId] = mapped.id
+  }
+
+  function applyMessageUpdate(raw: BackendMessage) {
+    const channelId = raw.channelId ?? activeChannelId.value
+    ensureChannel(channelId)
+    const mapped: ChatMessage = { ...mapBackendMessage(raw), channelId, pending: false }
+    const list = byChannel.value[channelId]
+    const idx = list.findIndex((m) => m.id === mapped.id)
+    if (idx >= 0) {
+      list[idx] = { ...list[idx], ...mapped }
+    } else {
+      list.push(mapped)
+    }
   }
 
   function failPending(clientMessageId: string, message?: string) {
@@ -288,6 +305,9 @@ export const useChatStore = defineStore('chat', () => {
       isDev: false,
       isNew: false,
       reactions: [],
+      editedAt: null,
+      deleted: false,
+      deletedAt: null,
       clientMessageId,
       pending: true,
       channelId: target,
@@ -353,6 +373,78 @@ export const useChatStore = defineStore('chat', () => {
     return send('', channelId, audio)
   }
 
+  async function editMessage(
+    messageId: string,
+    content: string,
+    channelId?: string,
+  ): Promise<boolean> {
+    const target = channelId ?? activeChannelId.value
+    const list = byChannel.value[target] ?? []
+    const message = list.find((m) => m.id === messageId)
+    const text = content.trim()
+    if (!message || !text || message.pending || message.deleted) return false
+
+    const previousContent = [...message.content]
+    const previousEditedAt = message.editedAt ?? null
+    message.content = [text]
+    message.editedAt = new Date().toISOString()
+    error.value = ''
+
+    const res = await chatApi.edit(target, messageId, text)
+    if (!res.success) {
+      message.content = previousContent
+      message.editedAt = previousEditedAt
+      error.value = res.message || 'Não foi possível editar a mensagem'
+      handleUnauthorized(res.status)
+      return false
+    }
+    const mapped: ChatMessage = { ...mapBackendMessage(res.body), channelId: target, pending: false }
+    const idx = list.findIndex((m) => m.id === messageId)
+    if (idx >= 0) list[idx] = { ...list[idx], ...mapped }
+    return true
+  }
+
+  async function deleteMessage(messageId: string, channelId?: string): Promise<boolean> {
+    const target = channelId ?? activeChannelId.value
+    const list = byChannel.value[target] ?? []
+    const message = list.find((m) => m.id === messageId)
+    if (!message) return false
+    if (message.deleted) return true
+
+    const snapshot = {
+      content: [...message.content],
+      audio: message.audio,
+      image: message.image,
+      reactions: [...message.reactions],
+      deleted: message.deleted,
+      deletedAt: message.deletedAt ?? null,
+    }
+    message.deleted = true
+    message.deletedAt = new Date().toISOString()
+    message.content = []
+    message.audio = undefined
+    message.image = undefined
+    message.reactions = []
+    error.value = ''
+
+    const res = await chatApi.remove(target, messageId)
+    if (!res.success) {
+      message.content = snapshot.content
+      message.audio = snapshot.audio
+      message.image = snapshot.image
+      message.reactions = snapshot.reactions
+      message.deleted = snapshot.deleted
+      message.deletedAt = snapshot.deletedAt
+      error.value = res.message || 'Não foi possível apagar a mensagem'
+      handleUnauthorized(res.status)
+      return false
+    }
+    const mapped: ChatMessage = { ...mapBackendMessage(res.body), channelId: target, pending: false }
+    const idx = list.findIndex((m) => m.id === messageId)
+    if (idx >= 0) list[idx] = { ...list[idx], ...mapped }
+    return true
+  }
+
   function notifyTyping(channelId?: string) {
     emitChatTyping(channelId ?? activeChannelId.value)
   }
@@ -390,6 +482,8 @@ export const useChatStore = defineStore('chat', () => {
     loadMore,
     refresh,
     setActive,
+    editMessage,
+    deleteMessage,
     send,
     sendActive,
     sendAudio,

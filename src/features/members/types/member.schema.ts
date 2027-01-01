@@ -5,6 +5,7 @@ export const PresenceSchema = z.enum(['online', 'idle', 'dnd', 'offline'])
 export const MemberSchema = z.object({
   id: z.string(),
   name: z.string(),
+  username: z.string().optional(),
   role: z.string().optional(),
   roleLabel: z.string().optional(),
   avatarUrl: z.string().nullable().optional(),
@@ -111,6 +112,7 @@ export function mapBackendMemberList(members: BackendMember[]): Member[] {
     return {
       id: m.userId,
       name,
+      username: m.username ?? undefined,
       avatarUrl: m.avatarUrl ?? null,
       role,
       roleLabel: roleLabel(role),

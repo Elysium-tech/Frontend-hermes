@@ -23,6 +23,9 @@ export const MessageSchema = z.object({
   image: z.string().optional(),
   reactions: z.array(z.object({ emoji: z.string(), count: z.number() })).default([]),
   isNew: z.boolean().default(false),
+  editedAt: z.string().nullable().optional(),
+  deleted: z.boolean().default(false),
+  deletedAt: z.string().nullable().optional(),
 })
 
 export const ChatInputSchema = z.object({

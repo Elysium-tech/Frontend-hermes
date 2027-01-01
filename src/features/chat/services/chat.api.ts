@@ -32,6 +32,10 @@ export interface BackendMessage {
   reactions?: Array<{ emoji: string; count: number }>
   isNew?: boolean
   clientMessageId?: string
+  editedAt?: string | null
+  deleted?: boolean
+  deletedAt?: string | null
+  deletedById?: string | null
 }
 
 export interface ChatHistoryBody {
@@ -79,6 +83,7 @@ function pickTimestamp(raw: BackendMessage): string {
 
 export function mapBackendMessage(raw: BackendMessage): Message {
   const author = pickAuthor(raw)
+  const deleted = Boolean(raw.deleted)
   return {
     id: raw.id,
     author,
@@ -86,18 +91,22 @@ export function mapBackendMessage(raw: BackendMessage): Message {
     authorColor: raw.authorColor ?? null,
     avatar: raw.authorAvatarUrl ?? undefined,
     fallback: raw.fallback ?? author.slice(0, 2).toUpperCase(),
-    content: pickContent(raw),
-    audio: raw.audioUrl
-      ? { url: raw.audioUrl, durationMs: Math.max(1, raw.audioDurationMs ?? 1) }
-      : undefined,
+    content: deleted ? [] : pickContent(raw),
+    audio:
+      !deleted && raw.audioUrl
+        ? { url: raw.audioUrl, durationMs: Math.max(1, raw.audioDurationMs ?? 1) }
+        : undefined,
     timestamp: pickTimestamp(raw),
     createdAt: raw.createdAt ?? raw.timestamp,
     dateLabel: raw.dateLabel,
     badges: raw.badges ?? [],
     isDev: raw.isDev ?? false,
-    image: raw.image,
-    reactions: raw.reactions ?? [],
+    image: deleted ? undefined : raw.image,
+    reactions: deleted ? [] : (raw.reactions ?? []),
     isNew: raw.isNew ?? false,
+    editedAt: raw.editedAt ?? null,
+    deleted,
+    deletedAt: raw.deletedAt ?? null,
   }
 }
 
@@ -144,6 +153,28 @@ export const chatApi = {
     const { data } = await api.post<ApiResponse<SendMessageBody>>(
       `/channels/${encodeURIComponent(channelId)}/messages`,
       { content, clientMessageId, ...(audio ? { audio } : {}) },
+    )
+    return data
+  },
+
+  async edit(
+    channelId: string,
+    messageId: string,
+    content: string,
+  ): Promise<ApiResponse<BackendMessage>> {
+    const { data } = await api.patch<ApiResponse<BackendMessage>>(
+      `/channels/${encodeURIComponent(channelId)}/messages/${encodeURIComponent(messageId)}`,
+      { content },
+    )
+    return data
+  },
+
+  async remove(
+    channelId: string,
+    messageId: string,
+  ): Promise<ApiResponse<BackendMessage>> {
+    const { data } = await api.delete<ApiResponse<BackendMessage>>(
+      `/channels/${encodeURIComponent(channelId)}/messages/${encodeURIComponent(messageId)}`,
     )
     return data
   },

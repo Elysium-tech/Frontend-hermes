@@ -11,6 +11,8 @@ export const ChatEvents = {
   leave: 'channel:leave',
   send: 'message:send',
   message: 'message:new',
+  messageUpdated: 'message:updated',
+  messageDeleted: 'message:deleted',
   notification: 'notification:message',
   typing: 'typing',
   presence: 'presence:update',
@@ -92,6 +94,8 @@ let socket: Socket | null = null
 let status: ChatConnectionStatus = 'disconnected'
 const statusListeners = new Set<StatusListener>()
 const messageListeners = new Set<MessageListener>()
+const messageUpdatedListeners = new Set<MessageListener>()
+const messageDeletedListeners = new Set<MessageListener>()
 const ackListeners = new Set<AckListener>()
 const errorListeners = new Set<ErrorListener>()
 const typingListeners = new Set<TypingListener>()
@@ -127,6 +131,16 @@ export function onChatStatus(cb: StatusListener): () => void {
 export function onChatMessage(cb: MessageListener): () => void {
   messageListeners.add(cb)
   return () => messageListeners.delete(cb)
+}
+
+export function onChatMessageUpdated(cb: MessageListener): () => void {
+  messageUpdatedListeners.add(cb)
+  return () => messageUpdatedListeners.delete(cb)
+}
+
+export function onChatMessageDeleted(cb: MessageListener): () => void {
+  messageDeletedListeners.add(cb)
+  return () => messageDeletedListeners.delete(cb)
 }
 
 export function onChatAck(cb: AckListener): () => void {
@@ -206,6 +220,12 @@ function bindSocket(s: Socket) {
   s.on('connect_error', () => setStatus('error'))
   s.on(ChatEvents.message, (msg: BackendMessage) => {
     messageListeners.forEach((cb) => cb(msg))
+  })
+  s.on(ChatEvents.messageUpdated, (msg: BackendMessage) => {
+    messageUpdatedListeners.forEach((cb) => cb(msg))
+  })
+  s.on(ChatEvents.messageDeleted, (msg: BackendMessage) => {
+    messageDeletedListeners.forEach((cb) => cb(msg))
   })
   s.on(ChatEvents.typing, (info: { channelId: string; user: string }) => {
     typingListeners.forEach((cb) => cb(info))
