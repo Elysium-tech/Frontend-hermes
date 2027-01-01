@@ -102,7 +102,7 @@ const statusColor = computed(() => {
         <span
           v-for="(level, index) in levels"
           :key="index"
-          class="min-w-[1px] flex-1 rounded-full transition-[height,background-color] duration-75"
+          class="min-w-[1px] flex-1 rounded-full transition-[height,background-color] duration-[var(--motion-duration-instant)]"
           :class="dark ? 'bg-emerald-400' : 'bg-primary'"
           :style="{ height: `${Math.max(3, Math.round(level * 20))}px` }"
         />

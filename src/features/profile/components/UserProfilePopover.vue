@@ -226,11 +226,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Transition name="profile-pop">
+  <Transition name="motion-pop">
     <div
       v-if="store.open"
       ref="root"
-      class="fixed z-[100] w-80 select-text"
+      class="fixed z-[100] w-80 origin-top-left select-text"
       :style="{ left: `${position.left}px`, top: `${position.top}px` }"
       role="dialog"
       aria-label="Perfil do usuário"
@@ -361,26 +361,3 @@ onBeforeUnmount(() => {
     </div>
   </Transition>
 </template>
-
-<style scoped>
-.profile-pop-enter-active,
-.profile-pop-leave-active {
-  transition:
-    opacity 150ms ease,
-    transform 190ms cubic-bezier(0.22, 1, 0.36, 1);
-  transform-origin: top left;
-}
-
-.profile-pop-enter-from,
-.profile-pop-leave-to {
-  opacity: 0;
-  transform: translateY(-4px) scale(0.96);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .profile-pop-enter-active,
-  .profile-pop-leave-active {
-    transition-duration: 1ms;
-  }
-}
-</style>
