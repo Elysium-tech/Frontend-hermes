@@ -3,6 +3,7 @@ import { computed, nextTick, ref } from 'vue'
 import { Check, Copy, Loader2, Pencil, Reply, Trash2 } from '@lucide/vue'
 import type { Message } from '@/features/chat/types/message.schema'
 import AudioMessagePlayer from '@/features/chat/components/AudioMessagePlayer.vue'
+import LinkPreviewCard from '@/features/chat/components/LinkPreviewCard.vue'
 import Avatar from '@/shared/components/ui/Avatar.vue'
 import Badge from '@/shared/components/ui/Badge.vue'
 import Button from '@/shared/components/ui/Button.vue'
@@ -103,6 +104,16 @@ function memberForMention(username: string): Member | null {
 const tokenLines = computed(() =>
   props.message.deleted ? [] : tokenizeMessageContent(props.message.content),
 )
+
+const firstLinkUrl = computed(() => {
+  if (props.message.deleted || props.message.audio || props.message.image) return null
+  for (const line of tokenLines.value) {
+    for (const token of line) {
+      if (token.type === 'link') return token.href
+    }
+  }
+  return null
+})
 
 const editedTooltip = computed(() => {
   if (!props.message.editedAt) return ''
@@ -477,6 +488,11 @@ async function confirmDelete() {
                   <template v-else>{{ token.text }}</template>
                 </template>
               </p>
+              <LinkPreviewCard
+                v-if="firstLinkUrl && !editing"
+                :url="firstLinkUrl"
+                class="max-w-md"
+              />
               <span
                 v-if="message.editedAt && grouped"
                 class="text-muted-foreground mt-0.5 inline-flex items-center gap-1 text-[10px]"

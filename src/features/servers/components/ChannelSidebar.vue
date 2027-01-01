@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Check, ChevronDown, Copy, Hash, Pencil, Plus, Share2, Trash2, UserPlus, Volume2 } from '@lucide/vue'
 import { onClickOutside } from '@vueuse/core'
-import type { Server } from '@/features/servers/types/server.schema'
+import { guildShort, type Server } from '@/features/servers/types/server.schema'
 import type { CallParticipant } from '@/features/calls/types/call.types'
 import { cn } from '@/shared/utils/cn'
 import { userColor } from '@/shared/utils/user-color'
@@ -42,6 +42,12 @@ const inviteLink = ref('')
 const inviteInfo = ref('')
 const inviteError = ref('')
 const copied = ref(false)
+const headerIconFailed = ref(false)
+const serverIconUrl = computed(() => props.server?.iconUrl ?? null)
+
+watch(serverIconUrl, () => {
+  headerIconFailed.value = false
+})
 
 onClickOutside(menu, () => (menuOpen.value = false))
 
@@ -137,9 +143,24 @@ async function copy() {
         aria-haspopup="menu"
         @click="menuOpen = !menuOpen"
       >
-        <span class="truncate text-[15px] font-bold">
-          {{ server?.name ?? (loading ? 'Carregando...' : 'Servidor') }}
-        </span>
+        <div class="flex min-w-0 items-center gap-2.5">
+          <div
+            v-if="server"
+            class="bg-muted text-muted-foreground flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full text-[11px] font-bold"
+          >
+            <img
+              v-if="serverIconUrl && !headerIconFailed"
+              :src="serverIconUrl"
+              :alt="server.name"
+              class="h-full w-full object-cover"
+              @error="headerIconFailed = true"
+            />
+            <span v-else>{{ guildShort(server.name) }}</span>
+          </div>
+          <span class="truncate text-[15px] font-bold">
+            {{ server?.name ?? (loading ? 'Carregando...' : 'Servidor') }}
+          </span>
+        </div>
         <ChevronDown
           class="motion-transform text-muted-foreground h-4 w-4 shrink-0"
           :class="menuOpen && 'rotate-180'"

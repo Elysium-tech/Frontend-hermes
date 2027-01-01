@@ -106,12 +106,17 @@ describe('useServersStore slug routing', () => {
     expect(store.activeChannelId).toBe('ch-1')
   })
 
-  it('updateGuild atualiza o slug no estado após edição', async () => {
-    updateGuildMock.mockResolvedValue({
+  it('updateGuild atualiza o slug e iconUrl (inclusive remoção) no estado após edição', async () => {
+    updateGuildMock.mockResolvedValueOnce({
       success: true,
       status: 200,
       message: 'ok',
-      body: { ...guilds[0], slug: 'arcadium-novo', name: 'Arcadium Novo' },
+      body: {
+        ...guilds[0],
+        slug: 'arcadium-novo',
+        name: 'Arcadium Novo',
+        iconUrl: 'https://cdn.example/arcadium.png',
+      },
     })
     const store = useServersStore()
     await store.refresh()
@@ -119,10 +124,21 @@ describe('useServersStore slug routing', () => {
     const ok = await store.updateGuild('g-1', {
       name: 'Arcadium Novo',
       slug: 'arcadium-novo',
+      iconUrl: 'https://cdn.example/arcadium.png',
     })
 
     expect(ok).toBe(true)
     expect(store.rawGuilds[0]?.slug).toBe('arcadium-novo')
+    expect(store.rawGuilds[0]?.iconUrl).toBe('https://cdn.example/arcadium.png')
     expect(store.slugForGuild('g-1')).toBe('arcadium-novo')
+
+    updateGuildMock.mockResolvedValueOnce({
+      success: true,
+      status: 200,
+      message: 'ok',
+      body: { ...guilds[0], slug: 'arcadium-novo', name: 'Arcadium Novo', iconUrl: null },
+    })
+    await store.updateGuild('g-1', { name: 'Arcadium Novo', iconUrl: null })
+    expect(store.rawGuilds[0]?.iconUrl).toBeNull()
   })
 })
