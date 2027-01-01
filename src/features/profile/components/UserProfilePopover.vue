@@ -239,13 +239,20 @@ onBeforeUnmount(() => {
       <div
         class="pointer-events-none absolute z-[5] rounded-full"
         style="
-          left: -8px;
-          top: -8px;
-          width: 84px;
-          height: 84px;
+          left: -22px;
+          top: -22px;
+          width: 112px;
+          height: 112px;
           backdrop-filter: blur(10px) saturate(1.15);
           -webkit-backdrop-filter: blur(10px) saturate(1.15);
-          background: color-mix(in oklch, var(--background) 22%, transparent);
+          background: radial-gradient(
+            circle at center,
+            color-mix(in oklch, var(--background) 24%, transparent) 0%,
+            color-mix(in oklch, var(--background) 24%, transparent) 72%,
+            transparent 100%
+          );
+          mask-image: radial-gradient(circle at center, #000 0%, #000 74%, transparent 100%);
+          -webkit-mask-image: radial-gradient(circle at center, #000 0%, #000 74%, transparent 100%);
         "
         aria-hidden="true"
       />
