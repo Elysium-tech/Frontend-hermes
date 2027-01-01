@@ -196,6 +196,8 @@ export const useCallStore = defineStore('call', () => {
   let noiseGraph: NoiseSuppressionGraph | null = null
   let noiseGraphRequest = 0
   let camTogglePending = false
+  let lastCallConnectionStatus: string | null = null
+  let rejoiningCall = false
 
   function sendSignal(to: string, type: string, data: unknown) {
     const from = selfId.value
@@ -874,6 +876,46 @@ export const useCallStore = defineStore('call', () => {
     }
   }
 
+  async function rejoinCallRoom() {
+    if (rejoiningCall || phase.value !== 'active') return
+    if (!guildId.value || !channelId.value || !selfId.value) return
+    rejoiningCall = true
+    // O socket reconectou com outro socket.id: o backend já removeu a presença
+    // antiga e os peers precisam ser recriados do zero.
+    closeAllPeers()
+    announcedTo.clear()
+    const payload: CallJoinPayload = {
+      guildId: guildId.value,
+      channelId: channelId.value,
+      userId: selfId.value,
+    }
+    callSocket.join(payload, (ack: CallAck) => {
+      rejoiningCall = false
+      if (phase.value !== 'active') return
+      if (!ack.ok) {
+        error.value = ack.error ?? 'Não foi possível reconectar à chamada.'
+        return
+      }
+      error.value = ''
+      room.value = ack.room ?? room.value
+      const roster = ack.participants ?? []
+      participantsByChannel.value = {
+        ...participantsByChannel.value,
+        [channelId.value]: roster,
+      }
+      participants.value = [...new Set([selfId.value, ...roster.map((p) => p.userId)])]
+      const screenTrackId = sharing.value
+        ? screenStream.value?.getVideoTracks()[0]?.id
+        : undefined
+      sendSignal('*', CallSignalType.announce, {
+        joined: true,
+        sharing: sharing.value,
+        hasAudio: Boolean(screenStream.value?.getAudioTracks().length),
+        ...(screenTrackId ? { screenTrackId } : {}),
+      })
+    })
+  }
+
   function bind() {
     if (unsubscribers.length > 0) return
     unsubscribers = [
@@ -881,12 +923,19 @@ export const useCallStore = defineStore('call', () => {
       callSocket.onParticipants(applyParticipantsUpdate),
       callSocket.onChatMessage(upsertCallChat),
       callSocket.onStatus((status) => {
-        if (status === 'connected' && phase.value === 'connecting' && room.value) {
-          // Reconexão do socket no meio do join: o ack pode ter se perdido.
-          phase.value = 'active'
-        }
+        const previous = lastCallConnectionStatus
+        lastCallConnectionStatus = status
+        if (status !== 'connected') rejoiningCall = false
         if (status === 'error' && (phase.value === 'active' || phase.value === 'connecting')) {
           error.value = 'Conexão da chamada instável. Tentando reconectar...'
+        }
+        if (status === 'connected') {
+          if (previous && previous !== 'connected' && phase.value === 'active' && room.value) {
+            void rejoinCallRoom()
+          } else if (phase.value === 'connecting' && room.value) {
+            // Reconexão do socket no meio do join: o ack pode ter se perdido.
+            phase.value = 'active'
+          }
         }
       }),
     ]
@@ -1023,6 +1072,7 @@ export const useCallStore = defineStore('call', () => {
   }
 
   function releaseMedia() {
+    rejoiningCall = false
     clearNoiseGraph()
     stopStream(screenStream.value)
     if (localStream.value && localStream.value !== rawLocalStream.value) {
