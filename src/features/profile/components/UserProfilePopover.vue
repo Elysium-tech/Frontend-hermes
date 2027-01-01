@@ -10,10 +10,18 @@ import { presenceFromStatus, type Presence } from '@/features/members/types/memb
 import { userColor } from '@/shared/utils/user-color'
 
 const CARD_WIDTH = 320
-const CARD_MIN_HEIGHT = 150
-const AVATAR_CENTER = 34
-const NOTCH_RADIUS = 38
+const CARD_MIN_HEIGHT = 170
+const NOTCH_RADIUS = 40
 const CORNER_RADIUS = 20
+const TOP_EDGE_START = 84
+const LEFT_EDGE_END = 84
+// Pontos do arco e controles das curvas suaves ao redor do avatar (centro 34,34).
+const SHOULDER_LEFT = { x: 11.06, y: 66.77 }
+const SHOULDER_RIGHT = { x: 66.77, y: 11.06 }
+const LEFT_CTRL = { x: 0, y: 74 }
+const LEFT_JOIN_CTRL = { x: 2.87, y: 61.03 }
+const RIGHT_JOIN_CTRL = { x: 61.03, y: 2.87 }
+const RIGHT_CTRL = { x: 74, y: 0 }
 const VIEWPORT_MARGIN = 8
 const ANCHOR_GAP = 14
 
@@ -88,20 +96,19 @@ function formatDate(value?: string | null): string {
 
 const cardPath = computed(() => {
   const h = Math.max(cardHeight.value, CARD_MIN_HEIGHT)
-  const join = Math.sqrt(NOTCH_RADIUS ** 2 - AVATAR_CENTER ** 2)
-  const topJoinX = AVATAR_CENTER + join
-  const leftJoinY = AVATAR_CENTER + join
   const c = CORNER_RADIUS
   return [
-    `M ${topJoinX.toFixed(2)} 0`,
+    `M ${TOP_EDGE_START} 0`,
     `L ${CARD_WIDTH - c} 0`,
     `Q ${CARD_WIDTH} 0 ${CARD_WIDTH} ${c}`,
     `L ${CARD_WIDTH} ${h - c}`,
     `Q ${CARD_WIDTH} ${h} ${CARD_WIDTH - c} ${h}`,
     `L ${c} ${h}`,
     `Q 0 ${h} 0 ${h - c}`,
-    `L 0 ${leftJoinY.toFixed(2)}`,
-    `A ${NOTCH_RADIUS} ${NOTCH_RADIUS} 0 1 0 ${topJoinX.toFixed(2)} 0`,
+    `L 0 ${LEFT_EDGE_END}`,
+    `C ${LEFT_CTRL.x} ${LEFT_CTRL.y} ${LEFT_JOIN_CTRL.x} ${LEFT_JOIN_CTRL.y} ${SHOULDER_LEFT.x} ${SHOULDER_LEFT.y}`,
+    `A ${NOTCH_RADIUS} ${NOTCH_RADIUS} 0 0 0 ${SHOULDER_RIGHT.x} ${SHOULDER_RIGHT.y}`,
+    `C ${RIGHT_JOIN_CTRL.x} ${RIGHT_JOIN_CTRL.y} ${RIGHT_CTRL.x} ${RIGHT_CTRL.y} ${TOP_EDGE_START} 0`,
     'Z',
   ].join(' ')
 })
@@ -258,8 +265,8 @@ onBeforeUnmount(() => {
           class="bg-popover text-popover-foreground relative overflow-hidden"
           :style="{ clipPath: `path('${cardPath}')` }"
         >
-          <div class="flex min-h-[150px] flex-col">
-            <div class="pr-4 pt-3 pl-20">
+          <div class="flex min-h-[170px] flex-col">
+            <div class="pr-4 pt-3 pl-24">
               <h3
                 class="text-foreground truncate text-sm font-bold"
                 :style="{ color: userColor(member?.id || username || displayName, color) }"
@@ -272,7 +279,7 @@ onBeforeUnmount(() => {
               </p>
             </div>
 
-            <div class="space-y-2 px-4 pt-7 pb-3">
+            <div class="space-y-2 px-4 pt-11 pb-3.5">
               <div class="flex flex-wrap items-center gap-1.5">
                 <Badge v-if="roleLabel" variant="secondary">{{ roleLabel }}</Badge>
                 <span
