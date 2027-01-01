@@ -13,7 +13,10 @@ import { useAuthStore } from '@/features/auth/state/useAuthStore'
 import { useServersStore } from '@/features/servers/state/useServersStore'
 import { useMembersStore } from '@/features/members/state/useMembersStore'
 import { useChatStore } from '@/features/chat/state/useChatStore'
-import { useProfileModalStore } from '@/features/profile/state/useProfileModalStore'
+import {
+  anchorRectFromTarget,
+  useProfileModalStore,
+} from '@/features/profile/state/useProfileModalStore'
 import { tokenizeMessageContent } from '@/features/chat/utils/message-tokenizer'
 import type { Member } from '@/features/members/types/member.schema'
 
@@ -112,31 +115,39 @@ function findMemberByUsername(username: string) {
   return memberForMention(username)
 }
 
-function openAuthorProfile() {
+function openAuthorProfile(event?: MouseEvent) {
   const authorId = props.message.authorId || props.message.author
   const member = members.members.find((item) => item.id === props.message.authorId)
-  profileModal.openProfile(authorId, {
-    name: props.message.author,
-    username: member?.username,
-    avatarUrl: props.message.avatar ?? member?.avatarUrl ?? null,
-    color: props.message.authorColor ?? member?.color ?? null,
-    role: member?.role,
-    roleLabel: member?.roleLabel,
-    presence: member?.presence,
-  })
+  profileModal.openProfile(
+    authorId,
+    {
+      name: props.message.author,
+      username: member?.username,
+      avatarUrl: props.message.avatar ?? member?.avatarUrl ?? null,
+      color: props.message.authorColor ?? member?.color ?? null,
+      role: member?.role,
+      roleLabel: member?.roleLabel,
+      presence: member?.presence,
+    },
+    anchorRectFromTarget(event?.currentTarget ?? null),
+  )
 }
 
-function openMentionProfile(username: string) {
+function openMentionProfile(username: string, event?: MouseEvent) {
   const member = findMemberByUsername(username)
-  profileModal.openProfile(member?.id ?? username, {
-    name: member?.name ?? username,
-    username: member?.username ?? username,
-    avatarUrl: member?.avatarUrl ?? null,
-    color: member?.color ?? null,
-    role: member?.role,
-    roleLabel: member?.roleLabel,
-    presence: member?.presence ?? null,
-  })
+  profileModal.openProfile(
+    member?.id ?? username,
+    {
+      name: member?.name ?? username,
+      username: member?.username ?? username,
+      avatarUrl: member?.avatarUrl ?? null,
+      color: member?.color ?? null,
+      role: member?.role,
+      roleLabel: member?.roleLabel,
+      presence: member?.presence ?? null,
+    },
+    anchorRectFromTarget(event?.currentTarget ?? null),
+  )
 }
 
 async function copyText() {
@@ -258,7 +269,7 @@ async function confirmDelete() {
             type="button"
             class="focus-brand h-10 w-10 shrink-0 rounded-full"
             :aria-label="`Ver perfil de ${message.author}`"
-            @click="openAuthorProfile"
+            @click="openAuthorProfile($event)"
           >
             <Avatar
               :src="message.avatar"
@@ -281,7 +292,7 @@ async function confirmDelete() {
               class="focus-brand rounded text-[15px] font-semibold hover:underline"
               :style="{ color: userColor(message.authorId || message.author, message.authorColor) }"
               :aria-label="`Ver perfil de ${message.author}`"
-              @click="openAuthorProfile"
+              @click="openAuthorProfile($event)"
             >
               {{ message.author }}
             </button>
@@ -392,7 +403,7 @@ async function confirmDelete() {
                         : `Ver perfil de @${token.username}`
                     "
                     :aria-label="`Ver perfil de @${token.username}`"
-                    @click.stop="openMentionProfile(token.username)"
+                    @click.stop="openMentionProfile(token.username, $event)"
                   >
                     <Avatar
                       v-if="memberForMention(token.username)"

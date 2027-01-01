@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { RouterView } from 'vue-router'
-import UserProfileModal from '@/features/profile/components/UserProfileModal.vue'
+import UserProfilePopover from '@/features/profile/components/UserProfilePopover.vue'
 </script>
 
 <template>
   <RouterView />
-  <UserProfileModal />
+  <UserProfilePopover />
 </template>

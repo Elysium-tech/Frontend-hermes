@@ -11,7 +11,10 @@ import Avatar from '@/shared/components/ui/Avatar.vue'
 import Badge from '@/shared/components/ui/Badge.vue'
 import { cn } from '@/shared/utils/cn'
 import { userColor } from '@/shared/utils/user-color'
-import { useProfileModalStore } from '@/features/profile/state/useProfileModalStore'
+import {
+  anchorRectFromTarget,
+  useProfileModalStore,
+} from '@/features/profile/state/useProfileModalStore'
 
 interface MemberAction {
   key: string
@@ -47,16 +50,20 @@ const emit = defineEmits<{
 const openMenuFor = ref<string | null>(null)
 const profileModal = useProfileModalStore()
 
-function openProfile(member: Member) {
-  profileModal.openProfile(member.id, {
-    name: member.name,
-    username: member.username,
-    avatarUrl: member.avatarUrl,
-    color: member.color,
-    role: member.role,
-    roleLabel: member.roleLabel,
-    presence: member.presence,
-  })
+function openProfile(member: Member, event?: MouseEvent) {
+  profileModal.openProfile(
+    member.id,
+    {
+      name: member.name,
+      username: member.username,
+      avatarUrl: member.avatarUrl,
+      color: member.color,
+      role: member.role,
+      roleLabel: member.roleLabel,
+      presence: member.presence,
+    },
+    anchorRectFromTarget(event?.currentTarget ?? null),
+  )
 }
 
 const total = computed(() =>
@@ -167,7 +174,7 @@ function actionsFor(member: Member): MemberAction[] {
                 type="button"
                 class="focus-brand flex min-w-0 flex-1 items-center gap-2 rounded-lg text-left"
                 :aria-label="`Ver perfil de ${member.name}`"
-                @click="openProfile(member)"
+                @click="openProfile(member, $event)"
               >
                 <Avatar
                   :src="member.avatarUrl ?? undefined"
