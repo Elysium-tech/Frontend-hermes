@@ -82,10 +82,11 @@ function openInvite() {
 }
 
 async function createInvite() {
-  if (!props.guildId || creatingInvite.value) return
+  const guildIdentifier = props.server?.slug || props.guildId
+  if (!guildIdentifier || creatingInvite.value) return
   creatingInvite.value = true
   inviteError.value = ''
-  const res = await inviteApi.create(props.guildId, {})
+  const res = await inviteApi.create(guildIdentifier, {})
   creatingInvite.value = false
   if (!res.success) {
     inviteError.value = res.message

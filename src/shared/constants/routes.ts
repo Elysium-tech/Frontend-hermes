@@ -5,6 +5,6 @@ export const ROUTES = {
   forgotPassword: '/forgot-password',
   profileMe: '/profile/me',
   profile: (id: string) => `/profile/${id}`,
-  server: (serverId?: string, channelId?: string) =>
-    !serverId ? '/servers' : channelId ? `/servers/${serverId}/${channelId}` : `/servers/${serverId}`,
+  server: (serverSlug?: string, channelId?: string) =>
+    !serverSlug ? '/servers' : channelId ? `/servers/${serverSlug}/${channelId}` : `/servers/${serverSlug}`,
 } as const

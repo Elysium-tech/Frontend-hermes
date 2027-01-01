@@ -18,6 +18,7 @@ export const ChannelGroupSchema = z.object({
 
 export const GuildSchema = z.object({
   id: z.string(),
+  slug: z.string(),
   name: z.string(),
   short: z.string(),
   active: z.boolean().optional().default(false),
@@ -25,6 +26,7 @@ export const GuildSchema = z.object({
 
 export const ServerSchema = z.object({
   id: z.string(),
+  slug: z.string(),
   name: z.string(),
   groups: z.array(ChannelGroupSchema),
 })
@@ -48,6 +50,7 @@ export type GuildRole = 'OWNER' | 'ADMIN' | 'MODERATOR' | 'MEMBER'
 
 export interface BackendGuild {
   id: string
+  slug: string
   name: string
   description?: string | null
   iconUrl?: string | null
@@ -78,6 +81,12 @@ export const CreateGuildSchema = z.object({
 })
 
 export type CreateGuildInput = z.infer<typeof CreateGuildSchema>
+
+export interface UpdateGuildInput {
+  name: string
+  description?: string
+  slug?: string
+}
 
 export const CreateChannelSchema = z.object({
   name: z
@@ -110,13 +119,14 @@ function channelIcon(type?: string): string {
 }
 
 export function backendGuildToGuild(dto: BackendGuild, active: boolean): Guild {
-  return { id: dto.id, name: dto.name, short: guildShort(dto.name), active }
+  return { id: dto.id, slug: dto.slug || dto.id, name: dto.name, short: guildShort(dto.name), active }
 }
 
 export function backendGuildToServer(dto: BackendGuild): Server {
   const channels = dto.channels ?? []
   return {
     id: dto.id,
+    slug: dto.slug || dto.id,
     name: dto.name ?? '',
     groups: [
       {
