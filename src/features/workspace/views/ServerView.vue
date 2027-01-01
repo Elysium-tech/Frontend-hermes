@@ -38,6 +38,7 @@ import { useAuthStore } from '@/features/auth/state/useAuthStore'
 import { useNotifications } from '@/features/notifications/services/useNotifications'
 import { useNativeCallNotification } from '@/features/calls/services/useNativeCallNotification'
 import type { AudioAttachment } from '@/shared/types/audio'
+import type { MediaAttachmentPayload } from '@/features/chat/services/media-upload'
 import { DEFAULT_DOCUMENT_TITLE, formatDocumentTitle } from '@/shared/utils/document-title'
 import { animateFlipFromRect } from '@/shared/motion'
 import { ROUTES } from '@/shared/constants/routes'
@@ -350,6 +351,15 @@ async function onSendAudio(audio: AudioAttachment) {
   const replyId = replyTo.value?.messageId ?? null
   replyTo.value = null
   await chat.sendAudio(audio, chat.activeChannelId, replyId)
+}
+
+async function onSendMedia(payload: {
+  attachments: MediaAttachmentPayload[]
+  caption: string
+}) {
+  const replyId = replyTo.value?.messageId ?? null
+  replyTo.value = null
+  await chat.sendMedia(payload.attachments, payload.caption, chat.activeChannelId, replyId)
 }
 
 function onReply(payload: {
@@ -805,6 +815,7 @@ function onChannelContextMenu(channelId: string, event: MouseEvent) {
         :typing-users="chat.typingEntries"
         @send="onSend"
         @send-audio="onSendAudio"
+        @send-media="onSendMedia"
         @typing="onTyping"
         @cancel-reply="replyTo = null"
       />

@@ -4,6 +4,7 @@ import { Check, Copy, Loader2, Pencil, Reply, Trash2 } from '@lucide/vue'
 import type { Message } from '@/features/chat/types/message.schema'
 import AudioMessagePlayer from '@/features/chat/components/AudioMessagePlayer.vue'
 import LinkPreviewCard from '@/features/chat/components/LinkPreviewCard.vue'
+import MessageAttachments from '@/features/chat/components/MessageAttachments.vue'
 import Avatar from '@/shared/components/ui/Avatar.vue'
 import Badge from '@/shared/components/ui/Badge.vue'
 import Button from '@/shared/components/ui/Button.vue'
@@ -106,7 +107,14 @@ const tokenLines = computed(() =>
 )
 
 const firstLinkUrl = computed(() => {
-  if (props.message.deleted || props.message.audio || props.message.image) return null
+  if (
+    props.message.deleted ||
+    props.message.audio ||
+    props.message.image ||
+    props.message.attachments.length
+  ) {
+    return null
+  }
   for (const line of tokenLines.value) {
     for (const token of line) {
       if (token.type === 'link') return token.href
@@ -413,6 +421,12 @@ async function confirmDelete() {
               :src="message.audio.url"
               :duration-ms="message.audio.durationMs"
               class="mt-1.5 mb-1"
+            />
+
+            <MessageAttachments
+              v-if="message.attachments.length"
+              :attachments="message.attachments"
+              class="mb-1"
             />
 
             <form v-if="editing" class="mt-1.5 space-y-2" @submit.prevent="saveEdit">

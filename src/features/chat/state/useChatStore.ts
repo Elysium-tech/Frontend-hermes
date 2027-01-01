@@ -18,6 +18,7 @@ import {
   type ChatConnectionStatus,
 } from '@/features/chat/services/chat.socket'
 import type { Message, TypingUser } from '@/features/chat/types/message.schema'
+import type { MediaAttachmentPayload } from '@/features/chat/services/media-upload'
 import { useAuthStore } from '@/features/auth/state/useAuthStore'
 import { useMembersStore } from '@/features/members/state/useMembersStore'
 import { newClientId } from '@/shared/utils/client-id'
@@ -300,10 +301,12 @@ export const useChatStore = defineStore('chat', () => {
     channelId?: string,
     audio?: AudioAttachment,
     replyToId?: string | null,
+    attachments?: MediaAttachmentPayload[],
   ): Promise<boolean> {
     const target = channelId ?? activeChannelId.value
     const text = content.trim()
-    if (!text && !audio) return false
+    const mediaList = attachments ?? []
+    if (!text && !audio && !mediaList.length) return false
     const auth = useAuthStore()
     bindSocketOnce()
     ensureChannel(target)
@@ -340,6 +343,10 @@ export const useChatStore = defineStore('chat', () => {
       fallback,
       content: text ? [text] : [],
       audio,
+      attachments: mediaList.map((item) => ({
+        ...item,
+        id: `pending-att-${clientMessageId}`,
+      })),
       timestamp: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
       badges: [],
       isDev: false,
@@ -360,7 +367,14 @@ export const useChatStore = defineStore('chat', () => {
     // Timeout de ack: se não confirmar, tenta REST uma vez.
     const ackTimeout = setTimeout(async () => {
       if (!pendingByClientId.value[clientMessageId]) return
-      const res = await chatApi.sendRest(target, text, clientMessageId, audio, replyToId)
+      const res = await chatApi.sendRest(
+        target,
+        text,
+        clientMessageId,
+        audio,
+        replyToId,
+        mediaList.length ? mediaList : undefined,
+      )
       sending.value = false
       if (!res.success) {
         error.value = res.message
@@ -379,12 +393,20 @@ export const useChatStore = defineStore('chat', () => {
         content: text,
         clientMessageId,
         ...(audio ? { audio } : {}),
+        ...(mediaList.length ? { attachments: mediaList } : {}),
         ...(replyToId ? { replyToId } : {}),
       })
     } catch {
       // Socket indisponível: cai direto no REST.
       clearTimeout(ackTimeout)
-      const res = await chatApi.sendRest(target, text, clientMessageId, audio, replyToId)
+      const res = await chatApi.sendRest(
+        target,
+        text,
+        clientMessageId,
+        audio,
+        replyToId,
+        mediaList.length ? mediaList : undefined,
+      )
       sending.value = false
       if (!res.success) {
         error.value = res.message
@@ -417,6 +439,15 @@ export const useChatStore = defineStore('chat', () => {
     replyToId?: string | null,
   ): Promise<boolean> {
     return send('', channelId, audio, replyToId)
+  }
+
+  async function sendMedia(
+    attachments: MediaAttachmentPayload[],
+    caption = '',
+    channelId?: string,
+    replyToId?: string | null,
+  ): Promise<boolean> {
+    return send(caption, channelId, undefined, replyToId, attachments)
   }
 
   async function editMessage(
@@ -535,6 +566,7 @@ export const useChatStore = defineStore('chat', () => {
     send,
     sendActive,
     sendAudio,
+    sendMedia,
     notifyTyping,
     resetChat,
   }

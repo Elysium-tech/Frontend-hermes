@@ -6,6 +6,7 @@ import Card from '@/shared/components/ui/Card.vue'
 import HermesLogo from '@/shared/components/HermesLogo.vue'
 import { inviteApi, type InvitePreview } from '@/features/invites/services/invite.api'
 import { useAuthStore } from '@/features/auth/state/useAuthStore'
+import { resolveMediaUrl } from '@/features/chat/services/audio-media'
 import { ROUTES } from '@/shared/constants/routes'
 
 const props = defineProps<{ token: string }>()
@@ -85,7 +86,11 @@ onMounted(load)
           v-if="preview?.iconUrl"
           class="ring-card mx-auto mb-3 h-20 w-20 overflow-hidden rounded-2xl ring-4"
         >
-          <img :src="preview.iconUrl" :alt="preview.name" class="h-full w-full object-cover" />
+          <img
+            :src="resolveMediaUrl(preview.iconUrl)"
+            :alt="preview.name"
+            class="h-full w-full object-cover"
+          />
         </div>
         <div
           v-else
