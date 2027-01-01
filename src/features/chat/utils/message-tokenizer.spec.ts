@@ -41,13 +41,10 @@ describe('message-tokenizer', () => {
     expect(tokens.some((t) => t.type === 'mention' && t.username === 'bar')).toBe(false)
   })
 
-  it('respeita usernames conhecidos quando a lista é fornecida', () => {
-    const known = new Set(['joao'])
-    const tokens = tokenizeMessageLine('Oi @joao e @desconhecido', { knownUsernames: known })
-    expect(tokens.filter((t) => t.type === 'mention')).toEqual([
-      { type: 'mention', text: '@joao', username: 'joao' },
-    ])
-    expect(tokens.map((t) => t.text).join('')).toBe('Oi @joao e @desconhecido')
+  it('destaca menções com acentos e caracteres unicode', () => {
+    const tokens = tokenizeMessageLine('Oi @jão, olha isso')
+    expect(tokens).toContainEqual({ type: 'mention', text: '@jão', username: 'jão' })
+    expect(tokens.map((t) => t.text).join('')).toBe('Oi @jão, olha isso')
   })
 
   it('mistura texto, menção e link sem perder caracteres', () => {

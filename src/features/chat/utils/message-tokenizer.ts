@@ -3,12 +3,8 @@ export type MessageToken =
   | { type: 'link'; text: string; href: string }
   | { type: 'mention'; text: string; username: string }
 
-export interface TokenizeOptions {
-  /** Usernames conhecidos no servidor (minúsculos). Quando informado, só destaca existentes. */
-  knownUsernames?: ReadonlySet<string>
-}
-
-const COMBINED_PATTERN = /(?:https?:\/\/|www\.)[^\s<>"']+|(^|[^A-Za-z0-9_])@([A-Za-z0-9_]{3,30})\b/g
+const COMBINED_PATTERN =
+  /(?:https?:\/\/|www\.)[^\s<>"']+|(^|[^\p{L}\p{N}_])@([\p{L}\p{N}_]{2,30})(?![\p{L}\p{N}_])/gu
 
 function trimTrailingUrlPunctuation(value: string): string {
   let result = value
@@ -46,9 +42,8 @@ function safeHref(raw: string): string | null {
   }
 }
 
-export function tokenizeMessageLine(text: string, options: TokenizeOptions = {}): MessageToken[] {
+export function tokenizeMessageLine(text: string): MessageToken[] {
   const tokens: MessageToken[] = []
-  const known = options.knownUsernames
   const pushText = (value: string) => {
     if (!value) return
     const last = tokens[tokens.length - 1]
@@ -65,13 +60,7 @@ export function tokenizeMessageLine(text: string, options: TokenizeOptions = {})
       const start = match.index
       const mentionStart = start + (prefix?.length ?? 0)
       if (mentionStart > cursor) pushText(text.slice(cursor, mentionStart))
-      const lower = username.toLowerCase()
-      const isValid = !known || known.size === 0 || known.has(lower)
-      if (isValid) {
-        tokens.push({ type: 'mention', text: `@${username}`, username })
-      } else {
-        pushText(full.slice(prefix?.length ?? 0))
-      }
+      tokens.push({ type: 'mention', text: `@${username}`, username })
       cursor = mentionStart + full.length - (prefix?.length ?? 0)
       continue
     }
@@ -97,9 +86,6 @@ export function tokenizeMessageLine(text: string, options: TokenizeOptions = {})
   return tokens
 }
 
-export function tokenizeMessageContent(
-  lines: string[],
-  options: TokenizeOptions = {},
-): MessageToken[][] {
-  return lines.map((line) => tokenizeMessageLine(line, options))
+export function tokenizeMessageContent(lines: string[]): MessageToken[][] {
+  return lines.map((line) => tokenizeMessageLine(line))
 }

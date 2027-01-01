@@ -15,6 +15,7 @@ import { useMembersStore } from '@/features/members/state/useMembersStore'
 import { useChatStore } from '@/features/chat/state/useChatStore'
 import { useProfileModalStore } from '@/features/profile/state/useProfileModalStore'
 import { tokenizeMessageContent } from '@/features/chat/utils/message-tokenizer'
+import type { Member } from '@/features/members/types/member.schema'
 
 const props = defineProps<{
   message: Message & { pending?: boolean }
@@ -59,18 +60,34 @@ const canDelete = computed(
   () => !props.message.deleted && !props.message.pending && (isAuthor.value || isPrivileged.value),
 )
 
-const knownUsernames = computed(() => {
-  const set = new Set<string>()
+function normalizeKey(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+}
+
+const mentionMembers = computed(() => {
+  const map = new Map<string, Member>()
   for (const member of members.members) {
-    if (member.username) set.add(member.username.toLowerCase())
+    if (member.username) {
+      map.set(member.username.toLowerCase(), member)
+      map.set(normalizeKey(member.username), member)
+    }
+    if (member.name) {
+      map.set(member.name.toLowerCase(), member)
+      map.set(normalizeKey(member.name), member)
+    }
   }
-  return set
+  return map
 })
 
+function memberForMention(username: string): Member | null {
+  return mentionMembers.value.get(username.toLowerCase()) ?? mentionMembers.value.get(normalizeKey(username)) ?? null
+}
+
 const tokenLines = computed(() =>
-  props.message.deleted
-    ? []
-    : tokenizeMessageContent(props.message.content, { knownUsernames: knownUsernames.value }),
+  props.message.deleted ? [] : tokenizeMessageContent(props.message.content),
 )
 
 const editedTooltip = computed(() => {
@@ -84,12 +101,15 @@ const editedTooltip = computed(() => {
 })
 
 function isSelfMention(username: string): boolean {
-  return (auth.user?.username ?? '').toLowerCase() === username.toLowerCase()
+  const key = normalizeKey(username)
+  return (
+    normalizeKey(auth.user?.username ?? '') === key ||
+    normalizeKey(auth.user?.displayName ?? '') === key
+  )
 }
 
 function findMemberByUsername(username: string) {
-  const lower = username.toLowerCase()
-  return members.members.find((member) => (member.username ?? '').toLowerCase() === lower)
+  return memberForMention(username)
 }
 
 function openAuthorProfile() {
@@ -360,16 +380,27 @@ async function confirmDelete() {
                   <button
                     v-else-if="token.type === 'mention'"
                     type="button"
-                    class="focus-brand inline rounded px-1 py-0.5 font-semibold transition hover:brightness-95"
+                    class="focus-brand mx-0.5 inline-flex max-w-full cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 align-middle text-[14px] leading-snug font-semibold transition hover:brightness-95"
                     :class="
                       isSelfMention(token.username)
-                        ? 'bg-presence-online/20 text-presence-online'
-                        : 'bg-brand-soft text-brand-text'
+                        ? 'bg-presence-online/20 text-presence-online hover:bg-presence-online/25'
+                        : 'bg-brand-soft text-brand-text hover:bg-brand/20'
+                    "
+                    :title="
+                      memberForMention(token.username)
+                        ? `Ver perfil de ${memberForMention(token.username)!.name}`
+                        : `Ver perfil de @${token.username}`
                     "
                     :aria-label="`Ver perfil de @${token.username}`"
                     @click.stop="openMentionProfile(token.username)"
                   >
-                    {{ token.text }}
+                    <Avatar
+                      v-if="memberForMention(token.username)"
+                      :src="memberForMention(token.username)!.avatarUrl ?? undefined"
+                      :fallback="(memberForMention(token.username)!.name || token.username).slice(0, 2).toUpperCase()"
+                      class="h-4 w-4 shrink-0 text-[8px]"
+                    />
+                    <span class="truncate">{{ token.text }}</span>
                   </button>
                   <template v-else>{{ token.text }}</template>
                 </template>
