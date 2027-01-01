@@ -25,7 +25,18 @@ const props = defineProps<{
   grouped?: boolean
   divider?: string
 }>()
-const emit = defineEmits<{ (e: 'reply', payload: { author: string; excerpt: string }): void }>()
+const emit = defineEmits<{
+  (
+    e: 'reply',
+    payload: {
+      messageId: string
+      author: string
+      excerpt: string
+      avatar?: string
+      color?: string | null
+    },
+  ): void
+}>()
 
 const auth = useAuthStore()
 const servers = useServersStore()
@@ -150,6 +161,18 @@ function openMentionProfile(username: string, event?: MouseEvent) {
   )
 }
 
+function jumpToReply(messageId: string) {
+  if (typeof document === 'undefined') return
+  const escaped = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(messageId) : messageId
+  const target = document.querySelector<HTMLElement>(`[data-message-id="${escaped}"]`)
+  if (!target) return
+  target.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  target.classList.remove('reply-target-flash')
+  void target.offsetWidth
+  target.classList.add('reply-target-flash')
+  window.setTimeout(() => target.classList.remove('reply-target-flash'), 1500)
+}
+
 async function copyText() {
   const text =
     props.message.content.join('\n') || (props.message.audio ? 'Mensagem de áudio' : '')
@@ -173,8 +196,11 @@ function reply() {
     props.message.content.join(' ').trim() ||
     (props.message.audio ? 'Mensagem de áudio' : '')
   emit('reply', {
+    messageId: props.message.id,
     author: props.message.author,
     excerpt: excerpt.slice(0, 120),
+    avatar: props.message.avatar,
+    color: props.message.authorColor ?? null,
   })
 }
 
@@ -251,11 +277,46 @@ async function confirmDelete() {
 </script>
 
 <template>
-  <article>
+  <article :data-message-id="message.id">
     <div v-if="dividerLabel" class="my-5 flex items-center gap-3 px-4">
       <div class="bg-border h-px flex-1" />
       <span class="text-muted-foreground text-[11px] font-semibold">{{ dividerLabel }}</span>
       <div class="bg-border h-px flex-1" />
+    </div>
+
+    <div
+      v-if="message.replyTo"
+      class="flex items-center gap-1.5 pr-3 text-xs"
+      :class="grouped ? 'pl-[60px]' : 'pl-2 sm:pl-3'"
+    >
+      <Reply class="text-muted-foreground h-3.5 w-3.5 shrink-0 -scale-x-100" />
+      <button
+        type="button"
+        class="focus-brand flex min-w-0 items-center gap-1.5 rounded-md px-1 py-0.5 text-left transition-colors hover:bg-muted/70"
+        :aria-label="`Ir para a mensagem de ${message.replyTo.author}`"
+        :title="message.replyTo.deleted ? 'Mensagem apagada' : 'Ir para a mensagem original'"
+        @click="jumpToReply(message.replyTo.id)"
+      >
+        <Avatar
+          :src="message.replyTo.avatar"
+          :fallback="message.replyTo.fallback"
+          class="h-4 w-4 shrink-0 text-[8px]"
+        />
+        <span
+          class="shrink-0 font-semibold"
+          :style="{
+            color: userColor(
+              message.replyTo.authorId || message.replyTo.author,
+              message.replyTo.authorColor,
+            ),
+          }"
+        >
+          {{ message.replyTo.author }}
+        </span>
+        <span class="text-muted-foreground max-w-[min(24rem,50vw)] truncate italic">
+          {{ message.replyTo.excerpt || 'Clique para ver a mensagem' }}
+        </span>
+      </button>
     </div>
 
     <div
@@ -508,3 +569,28 @@ async function confirmDelete() {
     </Modal>
   </article>
 </template>
+
+
+<style scoped>
+.reply-target-flash {
+  animation: reply-target-flash 1.5s ease;
+  border-radius: 10px;
+}
+
+@keyframes reply-target-flash {
+  0%,
+  100% {
+    background-color: transparent;
+  }
+  15%,
+  70% {
+    background-color: color-mix(in oklch, var(--brand) 14%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reply-target-flash {
+    animation-duration: 1ms;
+  }
+}
+</style>

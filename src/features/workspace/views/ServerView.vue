@@ -53,7 +53,13 @@ const showMembers = ref(true)
 const drawer = ref<'channels' | 'members' | null>(null)
 const showCreateGuild = ref(false)
 const showCreateChannel = ref(false)
-const replyTo = ref<{ author: string; excerpt: string } | null>(null)
+const replyTo = ref<{
+  messageId: string
+  author: string
+  excerpt: string
+  avatar?: string
+  color?: string | null
+} | null>(null)
 const composer = ref<{ focus: () => void } | null>(null)
 const initializing = ref(true)
 const pendingCallChannelId = ref<string | null>(null)
@@ -300,14 +306,24 @@ async function onEnterCall() {
 }
 
 async function onSend(content: string) {
-  await chat.sendActive(content)
+  const replyId = replyTo.value?.messageId ?? null
+  replyTo.value = null
+  await chat.sendActive(content, replyId)
 }
 
 async function onSendAudio(audio: AudioAttachment) {
-  await chat.sendAudio(audio, chat.activeChannelId)
+  const replyId = replyTo.value?.messageId ?? null
+  replyTo.value = null
+  await chat.sendAudio(audio, chat.activeChannelId, replyId)
 }
 
-function onReply(payload: { author: string; excerpt: string }) {
+function onReply(payload: {
+  messageId: string
+  author: string
+  excerpt: string
+  avatar?: string
+  color?: string | null
+}) {
   replyTo.value = payload
   composer.value?.focus()
 }

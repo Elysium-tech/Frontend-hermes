@@ -23,6 +23,7 @@ export interface SendPayload {
   content: string
   clientMessageId: string
   audio?: AudioAttachment
+  replyToId?: string
 }
 
 export interface ChatAck {

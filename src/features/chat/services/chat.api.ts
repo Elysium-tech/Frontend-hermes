@@ -3,6 +3,18 @@ import type { ApiResponse } from '@/shared/types/api'
 import type { Message } from '@/features/chat/types/message.schema'
 import type { AudioAttachment } from '@/shared/types/audio'
 
+export interface BackendMessageReply {
+  id: string
+  authorId?: string
+  authorDisplayName?: string
+  authorUsername?: string
+  authorAvatarUrl?: string | null
+  authorColor?: string | null
+  content?: string
+  kind?: string
+  deleted?: boolean
+}
+
 // MessageDTO canônico + campos legados tolerados.
 export interface BackendMessage {
   id: string
@@ -36,6 +48,7 @@ export interface BackendMessage {
   deleted?: boolean
   deletedAt?: string | null
   deletedById?: string | null
+  replyTo?: BackendMessageReply | null
 }
 
 export interface ChatHistoryBody {
@@ -84,6 +97,11 @@ function pickTimestamp(raw: BackendMessage): string {
 export function mapBackendMessage(raw: BackendMessage): Message {
   const author = pickAuthor(raw)
   const deleted = Boolean(raw.deleted)
+  const rawReply = raw.replyTo ?? null
+  const replyAuthor = rawReply
+    ? rawReply.authorDisplayName ?? rawReply.authorUsername ?? 'Alguém'
+    : ''
+  const replyDeleted = Boolean(rawReply?.deleted)
   return {
     id: raw.id,
     author,
@@ -107,6 +125,21 @@ export function mapBackendMessage(raw: BackendMessage): Message {
     editedAt: raw.editedAt ?? null,
     deleted,
     deletedAt: raw.deletedAt ?? null,
+    replyTo: rawReply
+      ? {
+          id: rawReply.id,
+          authorId: rawReply.authorId,
+          author: replyAuthor,
+          authorColor: rawReply.authorColor ?? null,
+          avatar: rawReply.authorAvatarUrl ?? undefined,
+          fallback: replyAuthor.slice(0, 2).toUpperCase(),
+          excerpt: replyDeleted
+            ? 'Mensagem apagada'
+            : (rawReply.content ?? (rawReply.kind === 'AUDIO' ? 'Mensagem de áudio' : '')),
+          deleted: replyDeleted,
+          kind: rawReply.kind,
+        }
+      : null,
   }
 }
 
@@ -149,10 +182,16 @@ export const chatApi = {
     content: string,
     clientMessageId: string,
     audio?: AudioAttachment,
+    replyToId?: string | null,
   ): Promise<ApiResponse<SendMessageBody>> {
     const { data } = await api.post<ApiResponse<SendMessageBody>>(
       `/channels/${encodeURIComponent(channelId)}/messages`,
-      { content, clientMessageId, ...(audio ? { audio } : {}) },
+      {
+        content,
+        clientMessageId,
+        ...(audio ? { audio } : {}),
+        ...(replyToId ? { replyToId } : {}),
+      },
     )
     return data
   },
