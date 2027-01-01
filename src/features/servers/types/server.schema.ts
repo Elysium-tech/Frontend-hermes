@@ -21,7 +21,7 @@ export const GuildSchema = z.object({
   slug: z.string(),
   name: z.string(),
   short: z.string(),
-  iconUrl: z.string().nullable().optional().default(null),
+  iconUrl: z.string().nullable().optional(),
   active: z.boolean().optional().default(false),
 })
 
@@ -29,7 +29,7 @@ export const ServerSchema = z.object({
   id: z.string(),
   slug: z.string(),
   name: z.string(),
-  iconUrl: z.string().nullable().optional().default(null),
+  iconUrl: z.string().nullable().optional(),
   groups: z.array(ChannelGroupSchema),
 })
 
