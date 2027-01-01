@@ -32,15 +32,42 @@ describe('server.schema', () => {
     expect(CreateChannelSchema.safeParse({ name: 'geral', type: 'VIDEO' }).success).toBe(false)
   })
 
-  it('preserva o slug do backend nos modelos de guild e servidor', () => {
-    expect(backendGuildToGuild(backendGuild, true)).toMatchObject({
+  it('preserva o slug e iconUrl do backend nos modelos de guild e servidor', () => {
+    const withIcon: BackendGuild = {
+      ...backendGuild,
+      iconUrl: 'https://cdn.example/icon.png',
+    }
+    expect(backendGuildToGuild(withIcon, true)).toMatchObject({
       id: 'g-1',
       slug: 'comunidade-hermes',
+      iconUrl: 'https://cdn.example/icon.png',
       active: true,
     })
-    expect(backendGuildToServer(backendGuild)).toMatchObject({
+    expect(backendGuildToServer(withIcon)).toMatchObject({
       id: 'g-1',
       slug: 'comunidade-hermes',
+      iconUrl: 'https://cdn.example/icon.png',
     })
+  })
+
+  it('valida iconUrl na criação de servidor', () => {
+    expect(
+      CreateGuildSchema.safeParse({
+        name: 'Comunidade',
+        iconUrl: 'https://cdn.example/logo.webp',
+      }).success,
+    ).toBe(true)
+    expect(
+      CreateGuildSchema.safeParse({
+        name: 'Comunidade',
+        iconUrl: '',
+      }).success,
+    ).toBe(true)
+    expect(
+      CreateGuildSchema.safeParse({
+        name: 'Comunidade',
+        iconUrl: 'javascript:alert(1)',
+      }).success,
+    ).toBe(false)
   })
 })

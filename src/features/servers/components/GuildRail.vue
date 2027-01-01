@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import { Plus } from '@lucide/vue'
 import { RouterLink } from 'vue-router'
 import type { Guild } from '@/features/servers/types/server.schema'
@@ -11,6 +12,12 @@ const emit = defineEmits<{
   (e: 'create'): void
   (e: 'contextmenu', id: string, event: MouseEvent): void
 }>()
+
+const failedIconByUrl = ref<Record<string, boolean>>({})
+
+function markIconFailed(url: string) {
+  failedIconByUrl.value = { ...failedIconByUrl.value, [url]: true }
+}
 </script>
 
 <template>
@@ -41,7 +48,7 @@ const emit = defineEmits<{
       :aria-current="guild.id === activeGuildId ? 'true' : undefined"
       :class="
         cn(
-          'focus-brand text-muted-foreground group relative flex h-11 w-11 items-center justify-center rounded-full bg-muted text-sm font-bold motion-control hover:rounded-2xl hover:bg-accent hover:text-accent-foreground md:h-12 md:w-12',
+          'focus-brand text-muted-foreground group relative flex h-11 w-11 items-center justify-center overflow-hidden rounded-full bg-muted text-sm font-bold motion-control hover:rounded-2xl hover:bg-accent hover:text-accent-foreground md:h-12 md:w-12',
           guild.id === activeGuildId && 'rounded-2xl bg-accent text-accent-foreground',
         )
       "
@@ -50,9 +57,16 @@ const emit = defineEmits<{
     >
       <span
         v-if="guild.id === activeGuildId"
-        class="bg-brand absolute left-0 h-6 w-1 rounded-r-full"
+        class="bg-brand absolute left-0 z-10 h-6 w-1 rounded-r-full"
       />
-      <span>{{ guild.short }}</span>
+      <img
+        v-if="guild.iconUrl && !failedIconByUrl[guild.iconUrl]"
+        :src="guild.iconUrl"
+        :alt="guild.name"
+        class="h-full w-full object-cover"
+        @error="markIconFailed(guild.iconUrl)"
+      />
+      <span v-else>{{ guild.short }}</span>
     </button>
 
     <button
