@@ -11,6 +11,7 @@ export const mockMessages: Message[] = [
     badges: ['100%'],
     isDev: false,
     isNew: false,
+    deleted: false,
     image: 'https://images.unsplash.com/photo-1580327344181-c1163234e5a0?q=80&w=1200&auto=format&fit=crop',
     reactions: [
       { emoji: '🔥', count: 1 },
@@ -26,6 +27,7 @@ export const mockMessages: Message[] = [
     badges: ['100%'],
     isDev: false,
     isNew: false,
+    deleted: false,
     reactions: [],
   },
   {
@@ -42,6 +44,7 @@ export const mockMessages: Message[] = [
     badges: [],
     isDev: true,
     isNew: false,
+    deleted: false,
     reactions: [],
   },
   {
@@ -53,6 +56,7 @@ export const mockMessages: Message[] = [
     badges: ['100%'],
     isDev: false,
     isNew: true,
+    deleted: false,
     reactions: [],
   },
 ]

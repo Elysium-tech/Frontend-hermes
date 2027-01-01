@@ -8,6 +8,7 @@ import {
   useVoiceRecorder,
 } from '@/features/chat/services/voice-recorder'
 import { userColor } from '@/shared/utils/user-color'
+import Avatar from '@/shared/components/ui/Avatar.vue'
 import { vTooltip } from '@/shared/components/ui/tooltip'
 import type { AudioAttachment } from '@/shared/types/audio'
 
@@ -15,7 +16,13 @@ const props = defineProps<{
   channelName: string
   disabled?: boolean
   sending?: boolean
-  replyTo?: { author: string; excerpt: string } | null
+  replyTo?: {
+    messageId: string
+    author: string
+    excerpt: string
+    avatar?: string
+    color?: string | null
+  } | null
   typingUsers?: TypingUser[]
 }>()
 
@@ -96,12 +103,7 @@ function submit() {
     return
   }
   error.value = ''
-  const mention = props.replyTo ? `@${props.replyTo.author} ` : ''
-  const content =
-    props.replyTo && !parsed.data.content.startsWith(mention.trim())
-      ? `${mention}${parsed.data.content}`
-      : parsed.data.content
-  emit('send', content)
+  emit('send', parsed.data.content)
   draft.value = ''
   emit('cancel-reply')
   void nextTick(resize)
@@ -143,6 +145,11 @@ defineExpose({ focus })
       v-if="replyTo"
       class="border-border bg-muted/60 flex items-center gap-2 rounded-t-lg border border-b-0 px-3 py-1.5"
     >
+      <Avatar
+        :src="replyTo.avatar"
+        :fallback="replyTo.author.slice(0, 2).toUpperCase()"
+        class="h-6 w-6 shrink-0 text-[9px]"
+      />
       <div class="min-w-0 flex-1 border-l-2 border-brand pl-2">
         <p class="text-brand-text text-[11px] font-semibold">Respondendo a {{ replyTo.author }}</p>
         <p class="text-muted-foreground truncate text-[11px]">{{ replyTo.excerpt }}</p>
