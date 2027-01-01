@@ -147,6 +147,7 @@ watch(
             v-if="!message.audioUrl && message.kind !== 'AUDIO' && extractFirstUrl(message.content)"
             :url="extractFirstUrl(message.content)!"
             compact
+            dark
           />
           <AudioMessagePlayer
             v-if="message.audioUrl"
