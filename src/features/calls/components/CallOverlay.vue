@@ -31,8 +31,10 @@ import RemotePeerTile from '@/features/calls/components/RemotePeerTile.vue'
 import StreamVideo from '@/features/calls/components/StreamVideo.vue'
 import CallChat from '@/features/calls/components/CallChat.vue'
 import { useCallPip } from '@/features/calls/services/useCallPip'
+import { useDraggableDock } from '@/features/calls/services/useDraggableDock'
 import { isNativePip } from '@/features/calls/services/useNativeCallNotification'
 import { selectPipTarget } from '@/features/calls/services/pip-target'
+import { formatCallDuration } from '@/features/calls/utils/format-call-duration'
 import CallAudioMixer from '@/features/calls/components/CallAudioMixer.vue'
 import { vTooltip } from '@/shared/components/ui/tooltip'
 import { playUiSound, toggleUiSounds, uiSoundsEnabled } from '@/shared/services/sound-effects'
@@ -61,7 +63,6 @@ const emit = defineEmits<{
 const call = useCallStore()
 const auth = useAuthStore()
 const members = useMembersStore()
-const startedAt = ref(0)
 const now = ref(Date.now())
 const showChat = ref(false)
 const collapsed = ref(false)
@@ -129,6 +130,11 @@ function onToggleSounds() {
 }
 
 const isDock = computed(() => props.mode === 'dock')
+const dockSurfaceRef = ref<HTMLElement | null>(null)
+const { isDragging: isDockDragging, dockStyle, onHandlePointerDown } = useDraggableDock({
+  elRef: dockSurfaceRef,
+  enabled: isDock,
+})
 const displayName = computed(() => auth.displayName || 'Você')
 const remoteParticipants = computed(() => call.remoteParticipants)
 const canShareScreen = computed(() => Boolean(navigator.mediaDevices?.getDisplayMedia))
@@ -153,11 +159,8 @@ const phaseLabel = computed(() => {
 })
 
 const elapsed = computed(() => {
-  if (!startedAt.value) return '00:00'
-  const total = Math.max(0, Math.floor((now.value - startedAt.value) / 1000))
-  const minutes = String(Math.floor(total / 60)).padStart(2, '0')
-  const seconds = String(total % 60).padStart(2, '0')
-  return `${minutes}:${seconds}`
+  if (call.phase !== 'active' || !call.startedAt) return '00:00'
+  return formatCallDuration(now.value - call.startedAt)
 })
 
 const memberNames = computed(
@@ -349,14 +352,13 @@ function handleReturnFromPip() {
   if (typeof window !== 'undefined') window.focus()
 }
 
-useIntervalFn(() => (now.value = Date.now()), 1000)
+useIntervalFn(() => (now.value = Date.now()), 1000, { immediate: true })
 
 watch(
-  () => call.phase,
-  (phase) => {
-    if (phase === 'active' && !startedAt.value) startedAt.value = Date.now()
+  [() => call.phase, () => call.startedAt],
+  ([phase]) => {
+    now.value = Date.now()
     if (phase === 'idle' || phase === 'ended') {
-      startedAt.value = 0
       focusedUserId.value = null
       collapsed.value = false
       closePip()
@@ -364,6 +366,7 @@ watch(
       noisePanelOpen.value = false
     }
   },
+  { immediate: true },
 )
 
 watch(
@@ -428,7 +431,9 @@ onBeforeUnmount(() => {
 <template>
   <div
     v-if="!isDock || call.phase === 'active' || call.phase === 'connecting'"
+    ref="dockSurfaceRef"
     class="call-surface"
+    :style="dockStyle"
     :class="
       isDock
         ? 'dark fixed right-4 bottom-4 z-40 flex max-h-[80vh] w-[min(24rem,calc(100vw-2rem))] flex-col rounded-2xl border border-white/10 bg-neutral-950 text-white shadow-2xl'
@@ -438,9 +443,13 @@ onBeforeUnmount(() => {
     <header
       :class="
         isDock
-          ? 'flex shrink-0 items-center justify-between gap-2 border-b border-white/10 px-3 py-2'
+          ? [
+              'flex shrink-0 touch-none select-none items-center justify-between gap-2 border-b border-white/10 px-3 py-2',
+              isDockDragging ? 'cursor-grabbing' : 'cursor-grab',
+            ]
           : 'flex items-center justify-between gap-4 border-b border-white/10 px-4 py-3 sm:px-6'
       "
+      @pointerdown="onHandlePointerDown"
     >
       <div class="flex min-w-0 items-center gap-2">
         <button
@@ -783,11 +792,13 @@ onBeforeUnmount(() => {
               :key="id"
               :user-id="id"
               :name="nameOf(id)"
+              :avatar-url="avatarOf(id)"
               :color="rawColorOf(id)"
               :stream="call.remoteStreams[id]"
               :screen-stream="call.remoteScreenStreams[id]"
               :speaking="call.isSpeaking(id)"
               :sharing="call.isSharing(id)"
+              :connection-state="call.peerConnectionStates[id]"
               @focus-share="focusedUserId = $event"
             />
           </div>

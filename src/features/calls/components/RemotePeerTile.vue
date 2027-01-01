@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Eye, EyeOff, Maximize2, MonitorUp, Volume2, VolumeX, X } from '@lucide/vue'
 import { onClickOutside } from '@vueuse/core'
 import Avatar from '@/shared/components/ui/Avatar.vue'
@@ -8,22 +8,87 @@ import { useCallStore, type CallAudioSource } from '@/features/calls/state/useCa
 import { vTooltip } from '@/shared/components/ui/tooltip'
 import { userColor } from '@/shared/utils/user-color'
 
+import type { PeerConnectionPhase } from '@/features/calls/state/useCallStore'
+
 const props = defineProps<{
   userId: string
   name?: string
+  avatarUrl?: string | null
   stream?: MediaStream | null
   screenStream?: MediaStream | null
   speaking?: boolean
   sharing?: boolean
   color?: string | null
+  connectionState?: PeerConnectionPhase
 }>()
 
 const emit = defineEmits<{ (e: 'focus-share', userId: string): void }>()
 
+const trackTick = ref(0)
+let cleanupTrackListeners: (() => void) | null = null
+
+function bindVideoTrackListeners(stream?: MediaStream | null) {
+  cleanupTrackListeners?.()
+  cleanupTrackListeners = null
+  if (!stream) return
+
+  const bump = () => {
+    trackTick.value += 1
+  }
+  const tracked = new Set<MediaStreamTrack>()
+  const attachTrack = (track: MediaStreamTrack) => {
+    if (track.kind !== 'video' || tracked.has(track)) return
+    tracked.add(track)
+    track.addEventListener('mute', bump)
+    track.addEventListener('unmute', bump)
+    track.addEventListener('ended', bump)
+  }
+
+  stream.getVideoTracks().forEach(attachTrack)
+  const onAddTrack = (event: MediaStreamTrackEvent) => {
+    attachTrack(event.track)
+    bump()
+  }
+  const onRemoveTrack = () => {
+    bump()
+  }
+  stream.addEventListener?.('addtrack', onAddTrack)
+  stream.addEventListener?.('removetrack', onRemoveTrack)
+
+  cleanupTrackListeners = () => {
+    stream.removeEventListener?.('addtrack', onAddTrack)
+    stream.removeEventListener?.('removetrack', onRemoveTrack)
+    for (const track of tracked) {
+      track.removeEventListener('mute', bump)
+      track.removeEventListener('unmute', bump)
+      track.removeEventListener('ended', bump)
+    }
+    tracked.clear()
+  }
+}
+
+watch(
+  () => props.stream,
+  (stream) => {
+    bindVideoTrackListeners(stream)
+    trackTick.value += 1
+  },
+  { immediate: true },
+)
+
+onBeforeUnmount(() => {
+  cleanupTrackListeners?.()
+  cleanupTrackListeners = null
+})
+
 const showDualScreen = computed(() =>
   Boolean(props.sharing && props.screenStream?.getVideoTracks().length),
 )
-const hasCameraVideo = computed(() => Boolean(props.stream?.getVideoTracks().length))
+const hasCameraVideo = computed(() => {
+  void trackTick.value
+  const tracks = props.stream?.getVideoTracks() ?? []
+  return tracks.some((track) => track.readyState === 'live' && track.enabled && !track.muted)
+})
 
 const call = useCallStore()
 const tile = ref<HTMLElement | null>(null)
@@ -87,10 +152,17 @@ function onVolume(source: CallAudioSource, event: Event) {
           :stream="stream"
           muted
           class="aspect-video w-full object-cover"
-          :class="!stream && 'opacity-0'"
+          :class="!hasCameraVideo && 'opacity-0'"
         />
-        <div v-if="!stream" class="absolute inset-0 flex flex-col items-center justify-center gap-2">
-          <Avatar :fallback="label().slice(0, 2).toUpperCase()" class="h-16 w-16 text-lg" />
+        <div
+          v-if="!hasCameraVideo"
+          class="absolute inset-0 flex flex-col items-center justify-center gap-2"
+        >
+          <Avatar
+            :src="avatarUrl ?? undefined"
+            :fallback="label().slice(0, 2).toUpperCase()"
+            class="h-16 w-16 text-lg"
+          />
           <p class="text-sm font-semibold" :style="{ color: displayColor() }">
             {{ label() }}
           </p>
@@ -112,6 +184,17 @@ function onVolume(source: CallAudioSource, event: Event) {
       >
         <MonitorUp class="h-3.5 w-3.5" />
         Apresentando
+      </span>
+      <span
+        v-else-if="connectionState === 'reconnecting' || connectionState === 'failed'"
+        class="absolute top-2 left-2 inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-semibold"
+        :class="
+          connectionState === 'failed'
+            ? 'bg-red-500/20 text-red-200'
+            : 'bg-amber-500/20 text-amber-200'
+        "
+      >
+        {{ connectionState === 'failed' ? 'Conexão instável' : 'Reconectando…' }}
       </span>
 
       <button

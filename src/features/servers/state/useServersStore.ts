@@ -217,6 +217,7 @@ export const useServersStore = defineStore('servers', () => {
             name: res.body.name,
             description: res.body.description,
             slug: res.body.slug || g.slug,
+            iconUrl: res.body.iconUrl !== undefined ? res.body.iconUrl : g.iconUrl,
           }
         : g,
     )
@@ -296,6 +297,9 @@ export const useServersStore = defineStore('servers', () => {
               name: p.name,
               description: p.description ?? g.description,
               slug: p.slug || g.slug,
+              iconUrl: (p as { iconUrl?: string | null }).iconUrl !== undefined
+                ? (p as { iconUrl?: string | null }).iconUrl
+                : g.iconUrl,
             }
           : g,
       )

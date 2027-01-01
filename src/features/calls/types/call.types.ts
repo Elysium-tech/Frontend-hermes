@@ -30,6 +30,7 @@ export interface CallParticipantsUpdate {
   guildId: string
   channelId: string
   participants: CallParticipant[]
+  startedAt?: string | null
 }
 
 export interface CallChatSendPayload {

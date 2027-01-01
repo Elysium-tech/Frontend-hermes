@@ -6,9 +6,11 @@ import { Hash, MessageSquare, Pencil, Plus, Trash2 } from '@lucide/vue'
 import GuildRail from '@/features/servers/components/GuildRail.vue'
 import ChannelSidebar from '@/features/servers/components/ChannelSidebar.vue'
 import CreateGuildForm from '@/features/servers/components/CreateGuildForm.vue'
+import GuildIconField from '@/features/servers/components/GuildIconField.vue'
 import CreateChannelForm from '@/features/servers/components/CreateChannelForm.vue'
 import {
   GUILD_PERMISSIONS,
+  isValidGuildIconUrl,
   type CreateChannelInput,
   type CreateGuildInput,
 } from '@/features/servers/types/server.schema'
@@ -500,9 +502,13 @@ const contextMenu = ref<{ open: boolean; x: number; y: number; items: ContextMen
   items: [],
 })
 
-const editingGuild = ref<{ id: string; name: string; slug: string; description: string } | null>(
-  null,
-)
+const editingGuild = ref<{
+  id: string
+  name: string
+  slug: string
+  description: string
+  iconUrl: string
+} | null>(null)
 const deletingGuild = ref<{ id: string; name: string } | null>(null)
 const editingChannel = ref<{ id: string; name: string; topic: string } | null>(null)
 const deletingChannel = ref<{ id: string; name: string } | null>(null)
@@ -513,17 +519,29 @@ function openEditGuild(guildId: string) {
   const g = servers.rawGuilds.find((item) => item.id === guildId)
   if (!g) return
   mutationError.value = ''
-  editingGuild.value = { id: g.id, name: g.name, slug: g.slug, description: g.description ?? '' }
+  editingGuild.value = {
+    id: g.id,
+    name: g.name,
+    slug: g.slug,
+    description: g.description ?? '',
+    iconUrl: g.iconUrl ?? '',
+  }
 }
 
 async function saveEditGuild() {
   if (!editingGuild.value || mutating.value) return
+  const rawIcon = editingGuild.value.iconUrl.trim()
+  if (rawIcon && !isValidGuildIconUrl(rawIcon)) {
+    mutationError.value = 'Informe uma URL http:// ou https:// válida para a imagem do servidor.'
+    return
+  }
   mutating.value = true
   mutationError.value = ''
   const ok = await servers.updateGuild(editingGuild.value.id, {
     name: editingGuild.value.name.trim(),
     slug: editingGuild.value.slug.trim(),
     description: editingGuild.value.description.trim() || undefined,
+    iconUrl: rawIcon || null,
   })
   mutating.value = false
   if (!ok) {
@@ -1010,6 +1028,11 @@ function onChannelContextMenu(channelId: string, event: MouseEvent) {
             :maxlength="500"
           />
         </div>
+        <GuildIconField
+          v-model="editingGuild.iconUrl"
+          :guild-name="editingGuild.name"
+          input-id="edit-guild-icon-url"
+        />
         <p v-if="mutationError" class="text-destructive text-sm">{{ mutationError }}</p>
         <div class="flex justify-end gap-2">
           <Button type="button" variant="ghost" @click="editingGuild = null">Cancelar</Button>
