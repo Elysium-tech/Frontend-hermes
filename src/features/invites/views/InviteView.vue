@@ -6,6 +6,7 @@ import Card from '@/shared/components/ui/Card.vue'
 import HermesLogo from '@/shared/components/HermesLogo.vue'
 import { inviteApi, type InvitePreview } from '@/features/invites/services/invite.api'
 import { useAuthStore } from '@/features/auth/state/useAuthStore'
+import { ROUTES } from '@/shared/constants/routes'
 
 const props = defineProps<{ token: string }>()
 
@@ -65,7 +66,7 @@ async function accept() {
     error.value = friendlyPreviewError(res.status, res.message)
     return
   }
-  router.push(`/servers/${res.body.guildId}/${res.body.firstChannelId}`)
+  router.push(ROUTES.server(res.body.guildSlug || res.body.guildId, res.body.firstChannelId))
 }
 
 onMounted(load)

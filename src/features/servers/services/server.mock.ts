@@ -2,17 +2,18 @@ import { mockDelay } from '@/services/api'
 import type { Guild, Server } from '@/features/servers/types/server.schema'
 
 export const mockGuilds: Guild[] = [
-  { id: 'home', name: 'Home', short: 'H', active: false },
-  { id: 'g1', name: 'PixelForge', short: 'P', active: false },
-  { id: 'g2', name: 'LoreKeepers', short: 'L', active: false },
-  { id: 'arcadium', name: 'Arcadium', short: 'A', active: true },
-  { id: 'g3', name: 'NerdCave', short: 'N', active: false },
-  { id: 'g4', name: 'StudyHub', short: 'S', active: false },
-  { id: 'getamove', name: 'GetAMove', short: 'G', active: false },
+  { id: 'home', slug: 'home', name: 'Home', short: 'H', active: false },
+  { id: 'g1', slug: 'pixelforge', name: 'PixelForge', short: 'P', active: false },
+  { id: 'g2', slug: 'lorekeepers', name: 'LoreKeepers', short: 'L', active: false },
+  { id: 'arcadium', slug: 'arcadium', name: 'Arcadium', short: 'A', active: true },
+  { id: 'g3', slug: 'nerdcave', name: 'NerdCave', short: 'N', active: false },
+  { id: 'g4', slug: 'studyhub', name: 'StudyHub', short: 'S', active: false },
+  { id: 'getamove', slug: 'getamove', name: 'GetAMove', short: 'G', active: false },
 ]
 
 export const mockServer: Server = {
   id: 'arcadium',
+  slug: 'arcadium',
   name: 'Arcadium',
   groups: [
     {
