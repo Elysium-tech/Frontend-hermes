@@ -10,6 +10,8 @@ import {
   onChatAck,
   onChatError,
   onChatMessage,
+  onChatMessageDeleted,
+  onChatMessageUpdated,
   onChatStatus,
   onChatTyping,
   sendChatMessage,
@@ -97,6 +99,8 @@ export const useChatStore = defineStore('chat', () => {
       const channelId = raw.channelId ?? activeChannelId.value
       upsertIncoming(channelId, raw)
     })
+    onChatMessageUpdated((raw: BackendMessage) => applyMessageUpdate(raw))
+    onChatMessageDeleted((raw: BackendMessage) => applyMessageUpdate(raw))
     onChatAck((ack) => {
       // Ack chega SOMENTE via callback do emit; valida ok + clientMessageId.
       if (!ack.ok || !ack.clientMessageId) {
@@ -157,6 +161,40 @@ export const useChatStore = defineStore('chat', () => {
       }
     }
     if (mapped.id) lastMessageId.value[channelId] = mapped.id
+  }
+
+  function syncReplyPreviews(updated: ChatMessage) {
+    const excerpt = updated.deleted
+      ? 'Mensagem apagada'
+      : updated.content.join('\n').trim() || (updated.audio ? 'Mensagem de áudio' : '')
+    for (const list of Object.values(byChannel.value)) {
+      for (const item of list) {
+        if (item.replyTo?.id !== updated.id) continue
+        item.replyTo = {
+          ...item.replyTo,
+          author: updated.author,
+          authorColor: updated.authorColor ?? null,
+          avatar: updated.avatar,
+          fallback: updated.fallback,
+          excerpt,
+          deleted: Boolean(updated.deleted),
+        }
+      }
+    }
+  }
+
+  function applyMessageUpdate(raw: BackendMessage) {
+    const channelId = raw.channelId ?? activeChannelId.value
+    ensureChannel(channelId)
+    const mapped: ChatMessage = { ...mapBackendMessage(raw), channelId, pending: false }
+    const list = byChannel.value[channelId]
+    const idx = list.findIndex((m) => m.id === mapped.id)
+    if (idx >= 0) {
+      list[idx] = { ...list[idx], ...mapped }
+    } else {
+      list.push(mapped)
+    }
+    syncReplyPreviews(mapped)
   }
 
   function failPending(clientMessageId: string, message?: string) {
@@ -261,6 +299,7 @@ export const useChatStore = defineStore('chat', () => {
     content: string,
     channelId?: string,
     audio?: AudioAttachment,
+    replyToId?: string | null,
   ): Promise<boolean> {
     const target = channelId ?? activeChannelId.value
     const text = content.trim()
@@ -274,6 +313,24 @@ export const useChatStore = defineStore('chat', () => {
     const name = auth.displayName || 'Você'
     const fallback = auth.initials || name.slice(0, 2).toUpperCase()
     const tempId = `pending-${clientMessageId}`
+    const replied = replyToId
+      ? (byChannel.value[target] ?? []).find((m) => m.id === replyToId)
+      : undefined
+    const replyPreview = replied
+      ? {
+          id: replied.id,
+          authorId: replied.authorId,
+          author: replied.author,
+          authorColor: replied.authorColor ?? null,
+          avatar: replied.avatar,
+          fallback: replied.fallback,
+          excerpt: replied.deleted
+            ? 'Mensagem apagada'
+            : replied.content.join('\n').trim() || (replied.audio ? 'Mensagem de áudio' : ''),
+          deleted: Boolean(replied.deleted),
+          kind: replied.audio ? 'AUDIO' : 'TEXT',
+        }
+      : null
     const optimistic: ChatMessage = {
       id: tempId,
       author: name,
@@ -288,6 +345,10 @@ export const useChatStore = defineStore('chat', () => {
       isDev: false,
       isNew: false,
       reactions: [],
+      editedAt: null,
+      deleted: false,
+      deletedAt: null,
+      replyTo: replyPreview,
       clientMessageId,
       pending: true,
       channelId: target,
@@ -299,7 +360,7 @@ export const useChatStore = defineStore('chat', () => {
     // Timeout de ack: se não confirmar, tenta REST uma vez.
     const ackTimeout = setTimeout(async () => {
       if (!pendingByClientId.value[clientMessageId]) return
-      const res = await chatApi.sendRest(target, text, clientMessageId, audio)
+      const res = await chatApi.sendRest(target, text, clientMessageId, audio, replyToId)
       sending.value = false
       if (!res.success) {
         error.value = res.message
@@ -318,11 +379,12 @@ export const useChatStore = defineStore('chat', () => {
         content: text,
         clientMessageId,
         ...(audio ? { audio } : {}),
+        ...(replyToId ? { replyToId } : {}),
       })
     } catch {
       // Socket indisponível: cai direto no REST.
       clearTimeout(ackTimeout)
-      const res = await chatApi.sendRest(target, text, clientMessageId, audio)
+      const res = await chatApi.sendRest(target, text, clientMessageId, audio, replyToId)
       sending.value = false
       if (!res.success) {
         error.value = res.message
@@ -345,12 +407,90 @@ export const useChatStore = defineStore('chat', () => {
     return true
   }
 
-  async function sendActive(content: string): Promise<boolean> {
-    return send(content, activeChannelId.value)
+  async function sendActive(content: string, replyToId?: string | null): Promise<boolean> {
+    return send(content, activeChannelId.value, undefined, replyToId)
   }
 
-  async function sendAudio(audio: AudioAttachment, channelId?: string): Promise<boolean> {
-    return send('', channelId, audio)
+  async function sendAudio(
+    audio: AudioAttachment,
+    channelId?: string,
+    replyToId?: string | null,
+  ): Promise<boolean> {
+    return send('', channelId, audio, replyToId)
+  }
+
+  async function editMessage(
+    messageId: string,
+    content: string,
+    channelId?: string,
+  ): Promise<boolean> {
+    const target = channelId ?? activeChannelId.value
+    const list = byChannel.value[target] ?? []
+    const message = list.find((m) => m.id === messageId)
+    const text = content.trim()
+    if (!message || !text || message.pending || message.deleted) return false
+
+    const previousContent = [...message.content]
+    const previousEditedAt = message.editedAt ?? null
+    message.content = [text]
+    message.editedAt = new Date().toISOString()
+    error.value = ''
+
+    const res = await chatApi.edit(target, messageId, text)
+    if (!res.success) {
+      message.content = previousContent
+      message.editedAt = previousEditedAt
+      error.value = res.message || 'Não foi possível editar a mensagem'
+      handleUnauthorized(res.status)
+      return false
+    }
+    const mapped: ChatMessage = { ...mapBackendMessage(res.body), channelId: target, pending: false }
+    const idx = list.findIndex((m) => m.id === messageId)
+    if (idx >= 0) list[idx] = { ...list[idx], ...mapped }
+    syncReplyPreviews(mapped)
+    return true
+  }
+
+  async function deleteMessage(messageId: string, channelId?: string): Promise<boolean> {
+    const target = channelId ?? activeChannelId.value
+    const list = byChannel.value[target] ?? []
+    const message = list.find((m) => m.id === messageId)
+    if (!message) return false
+    if (message.deleted) return true
+
+    const snapshot = {
+      content: [...message.content],
+      audio: message.audio,
+      image: message.image,
+      reactions: [...message.reactions],
+      deleted: message.deleted,
+      deletedAt: message.deletedAt ?? null,
+    }
+    message.deleted = true
+    message.deletedAt = new Date().toISOString()
+    message.content = []
+    message.audio = undefined
+    message.image = undefined
+    message.reactions = []
+    error.value = ''
+
+    const res = await chatApi.remove(target, messageId)
+    if (!res.success) {
+      message.content = snapshot.content
+      message.audio = snapshot.audio
+      message.image = snapshot.image
+      message.reactions = snapshot.reactions
+      message.deleted = snapshot.deleted
+      message.deletedAt = snapshot.deletedAt
+      error.value = res.message || 'Não foi possível apagar a mensagem'
+      handleUnauthorized(res.status)
+      return false
+    }
+    const mapped: ChatMessage = { ...mapBackendMessage(res.body), channelId: target, pending: false }
+    const idx = list.findIndex((m) => m.id === messageId)
+    if (idx >= 0) list[idx] = { ...list[idx], ...mapped }
+    syncReplyPreviews(mapped)
+    return true
   }
 
   function notifyTyping(channelId?: string) {
@@ -390,6 +530,8 @@ export const useChatStore = defineStore('chat', () => {
     loadMore,
     refresh,
     setActive,
+    editMessage,
+    deleteMessage,
     send,
     sendActive,
     sendAudio,

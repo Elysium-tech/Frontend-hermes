@@ -17,7 +17,16 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'load-more'): void
-  (e: 'reply', payload: { author: string; excerpt: string }): void
+  (
+    e: 'reply',
+    payload: {
+      messageId: string
+      author: string
+      excerpt: string
+      avatar?: string
+      color?: string | null
+    },
+  ): void
   (e: 'focus-composer'): void
 }>()
 

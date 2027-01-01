@@ -14,6 +14,8 @@ import {
 import { useAuthStore } from '@/features/auth/state/useAuthStore'
 import {
   onChannelDeleted,
+  onChannelRead,
+  onChannelUnread,
   onChannelUpdated,
   onGuildDeleted,
   onGuildUpdated,
@@ -113,6 +115,29 @@ export const useServersStore = defineStore('servers', () => {
 
   function selectChannel(id: string) {
     activeChannelId.value = id
+  }
+
+  function setChannelUnread(channelId: string, unreadCount: number, mentionCount: number) {
+    rawGuilds.value = rawGuilds.value.map((guild) => {
+      if (!guild.channels.some((channel) => channel.id === channelId)) return guild
+      return {
+        ...guild,
+        channels: guild.channels.map((channel) =>
+          channel.id === channelId
+            ? { ...channel, unreadCount, mentionCount, unread: unreadCount > 0 }
+            : channel,
+        ),
+      }
+    })
+  }
+
+  async function markChannelRead(channelId: string, lastReadMessageId?: string): Promise<void> {
+    if (!channelId) return
+    setChannelUnread(channelId, 0, 0)
+    const res = await serverApi.markChannelRead(channelId, lastReadMessageId)
+    if (!res.success) {
+      handleUnauthorized(res.status)
+    }
   }
 
   async function createGuild(input: CreateGuildInput): Promise<BackendGuild | null> {
@@ -236,6 +261,12 @@ export const useServersStore = defineStore('servers', () => {
   function bindRealtime() {
     if (realtimeBound) return
     realtimeBound = true
+    onChannelUnread((p) => {
+      setChannelUnread(p.channelId, p.unreadCount, p.mentionCount)
+    })
+    onChannelRead((p) => {
+      setChannelUnread(p.channelId, 0, 0)
+    })
     onGuildUpdated((p) => {
       rawGuilds.value = rawGuilds.value.map((g) =>
         g.id === p.id ? { ...g, name: p.name, description: p.description ?? g.description } : g,
@@ -290,6 +321,8 @@ export const useServersStore = defineStore('servers', () => {
     load,
     selectGuild,
     selectChannel,
+    setChannelUnread,
+    markChannelRead,
     createGuild,
     createChannel,
     updateGuild,

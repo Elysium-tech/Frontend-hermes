@@ -51,6 +51,18 @@ export const serverApi = {
     return data
   },
 
+  async markChannelRead(
+    channelId: string,
+    lastReadMessageId?: string,
+  ): Promise<ApiResponse<{ channelId: string; unreadCount: number; mentionCount: number }>> {
+    const { data } = await api.post<
+      ApiResponse<{ channelId: string; unreadCount: number; mentionCount: number }>
+    >(`/channels/${encodeURIComponent(channelId)}/read`, {
+      ...(lastReadMessageId ? { lastReadMessageId } : {}),
+    })
+    return data
+  },
+
   async deleteChannel(channelId: string): Promise<ApiResponse<{ id: string; guildId: string }>> {
     const { data } = await api.delete<ApiResponse<{ id: string; guildId: string }>>(
       `/channels/${channelId}`,

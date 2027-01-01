@@ -6,6 +6,18 @@ export const MessageAudioSchema = z.object({
   mimeType: z.string().optional(),
 })
 
+export const MessageReplySchema = z.object({
+  id: z.string(),
+  author: z.string(),
+  authorId: z.string().optional(),
+  authorColor: z.string().nullable().optional(),
+  avatar: z.string().optional(),
+  fallback: z.string().default('??'),
+  excerpt: z.string().default(''),
+  deleted: z.boolean().default(false),
+  kind: z.string().optional(),
+})
+
 export const MessageSchema = z.object({
   id: z.string(),
   author: z.string(),
@@ -23,6 +35,10 @@ export const MessageSchema = z.object({
   image: z.string().optional(),
   reactions: z.array(z.object({ emoji: z.string(), count: z.number() })).default([]),
   isNew: z.boolean().default(false),
+  editedAt: z.string().nullable().optional(),
+  deleted: z.boolean().default(false),
+  deletedAt: z.string().nullable().optional(),
+  replyTo: MessageReplySchema.nullable().optional(),
 })
 
 export const ChatInputSchema = z.object({
@@ -36,3 +52,4 @@ export interface TypingUser {
 }
 
 export type Message = z.infer<typeof MessageSchema>
+export type MessageReply = z.infer<typeof MessageReplySchema>
