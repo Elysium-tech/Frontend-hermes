@@ -36,6 +36,7 @@ import { useAuthStore } from '@/features/auth/state/useAuthStore'
 import { useNotifications } from '@/features/notifications/services/useNotifications'
 import { useNativeCallNotification } from '@/features/calls/services/useNativeCallNotification'
 import type { AudioAttachment } from '@/shared/types/audio'
+import { DEFAULT_DOCUMENT_TITLE, formatDocumentTitle } from '@/shared/utils/document-title'
 
 const props = defineProps<{ serverId?: string; channelId?: string }>()
 
@@ -135,6 +136,29 @@ const activeChannel = computed(() =>
     .find((channel) => channel.id === servers.activeChannelId),
 )
 const hasMoreMessages = computed(() => Boolean(chat.nextCursor[chat.activeChannelId]))
+
+const totalUnreadCount = computed(() =>
+  servers.rawGuilds.reduce(
+    (total, guild) =>
+      total + guild.channels.reduce((sum, channel) => sum + (channel.unreadCount ?? 0), 0),
+    0,
+  ),
+)
+const pageTitle = computed(() =>
+  formatDocumentTitle({
+    unreadCount: totalUnreadCount.value,
+    channelName: activeChannel.value?.name,
+    guildName: servers.activeGuild?.name,
+  }),
+)
+
+watch(
+  pageTitle,
+  (title) => {
+    if (typeof document !== 'undefined') document.title = title
+  },
+  { immediate: true },
+)
 const membersOpen = computed(() =>
   isDesktop.value ? showMembers.value : drawer.value === 'members',
 )
@@ -225,6 +249,7 @@ onBeforeUnmount(() => {
   unbindGuildEvents = null
   document.removeEventListener('visibilitychange', markActiveChannelRead)
   window.removeEventListener('focus', markActiveChannelRead)
+  if (typeof document !== 'undefined') document.title = DEFAULT_DOCUMENT_TITLE
   if (feedbackTimer) clearTimeout(feedbackTimer)
 })
 
