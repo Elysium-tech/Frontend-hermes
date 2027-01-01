@@ -205,10 +205,14 @@ export const chatApi = {
     channelId: string,
     messageId: string,
     content: string,
+    removeAttachmentIds?: string[],
   ): Promise<ApiResponse<BackendMessage>> {
     const { data } = await api.patch<ApiResponse<BackendMessage>>(
       `/channels/${encodeURIComponent(channelId)}/messages/${encodeURIComponent(messageId)}`,
-      { content },
+      {
+        content,
+        ...(removeAttachmentIds?.length ? { removeAttachmentIds } : {}),
+      },
     )
     return data
   },

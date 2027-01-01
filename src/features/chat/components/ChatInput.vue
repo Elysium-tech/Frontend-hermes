@@ -35,7 +35,14 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'send', content: string): void
-  (e: 'send-audio', audio: AudioAttachment): void
+  (
+    e: 'send-audio',
+    payload: {
+      audio: AudioAttachment
+      caption: string
+      attachments: MediaAttachmentPayload[]
+    },
+  ): void
   (e: 'send-media', payload: { attachments: MediaAttachmentPayload[]; caption: string }): void
   (e: 'typing'): void
   (e: 'cancel-reply'): void
@@ -80,7 +87,7 @@ const canRecord = computed(
     recorderSupported &&
     !props.disabled &&
     !props.sending &&
-    pendingMedia.value.length === 0,
+    !anyMediaUploading.value,
 )
 
 const anyMediaUploading = computed(() => pendingMedia.value.some((item) => item.uploading))
@@ -108,7 +115,13 @@ async function finishRecording() {
     return
   }
   error.value = ''
-  emit('send-audio', audio)
+  const attachments = [...readyMedia.value]
+  const caption = draft.value.trim()
+  clearAllMedia()
+  draft.value = ''
+  emit('send-audio', { audio, caption, attachments })
+  emit('cancel-reply')
+  void nextTick(resize)
 }
 
 function openMediaPicker() {
@@ -357,7 +370,7 @@ defineExpose({ focus })
         <div
           v-for="item in pendingMedia"
           :key="item.localId"
-          class="media-chip border-border bg-card relative flex items-center gap-2 rounded-lg border p-1.5 pr-7"
+          class="media-chip border-border bg-card flex items-center gap-2 rounded-lg border p-1.5"
         >
           <div class="bg-muted relative h-11 w-11 shrink-0 overflow-hidden rounded-md">
             <img
@@ -384,7 +397,7 @@ defineExpose({ focus })
             </div>
           </div>
 
-          <div class="min-w-0 max-w-[9rem]">
+          <div class="min-w-0 max-w-[10.5rem] flex-1">
             <p class="truncate text-xs font-medium text-foreground">{{ item.name }}</p>
             <p
               class="text-[10px]"
@@ -402,7 +415,7 @@ defineExpose({ focus })
 
           <button
             type="button"
-            class="focus-brand text-muted-foreground hover:bg-accent hover:text-foreground absolute top-1 right-1 flex h-5 w-5 items-center justify-center rounded"
+            class="focus-brand text-muted-foreground hover:bg-accent hover:text-foreground flex h-6 w-6 shrink-0 items-center justify-center rounded-md"
             aria-label="Remover anexo"
             @click="removeMediaItem(item.localId)"
           >

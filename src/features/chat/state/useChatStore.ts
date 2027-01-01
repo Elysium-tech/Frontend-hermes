@@ -454,22 +454,39 @@ export const useChatStore = defineStore('chat', () => {
     messageId: string,
     content: string,
     channelId?: string,
+    removeAttachmentIds?: string[],
   ): Promise<boolean> {
     const target = channelId ?? activeChannelId.value
     const list = byChannel.value[target] ?? []
     const message = list.find((m) => m.id === messageId)
     const text = content.trim()
-    if (!message || !text || message.pending || message.deleted) return false
+    const removeSet = new Set(removeAttachmentIds ?? [])
+    const remainingAttachments = (message?.attachments ?? []).filter(
+      (att) => !att.id || !removeSet.has(att.id),
+    )
+    if (
+      !message ||
+      message.pending ||
+      message.deleted ||
+      (!text && remainingAttachments.length === 0)
+    ) {
+      return false
+    }
 
     const previousContent = [...message.content]
+    const previousAttachments = [...message.attachments]
     const previousEditedAt = message.editedAt ?? null
-    message.content = [text]
+    message.content = text ? [text] : []
+    if (removeSet.size > 0) {
+      message.attachments = remainingAttachments
+    }
     message.editedAt = new Date().toISOString()
     error.value = ''
 
-    const res = await chatApi.edit(target, messageId, text)
+    const res = await chatApi.edit(target, messageId, text, removeAttachmentIds)
     if (!res.success) {
       message.content = previousContent
+      message.attachments = previousAttachments
       message.editedAt = previousEditedAt
       error.value = res.message || 'Não foi possível editar a mensagem'
       handleUnauthorized(res.status)

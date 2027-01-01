@@ -347,10 +347,20 @@ async function onSend(content: string) {
   await chat.sendActive(content, replyId)
 }
 
-async function onSendAudio(audio: AudioAttachment) {
+async function onSendAudio(payload: {
+  audio: AudioAttachment
+  caption: string
+  attachments: MediaAttachmentPayload[]
+}) {
   const replyId = replyTo.value?.messageId ?? null
   replyTo.value = null
-  await chat.sendAudio(audio, chat.activeChannelId, replyId)
+  await chat.send(
+    payload.caption,
+    chat.activeChannelId,
+    payload.audio,
+    replyId,
+    payload.attachments,
+  )
 }
 
 async function onSendMedia(payload: {

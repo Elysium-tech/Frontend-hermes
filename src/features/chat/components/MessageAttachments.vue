@@ -1,119 +1,102 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { Maximize2 } from '@lucide/vue'
 import type { MessageAttachment } from '@/features/chat/types/message.schema'
-import { resolveMediaUrl } from '@/features/chat/services/audio-media'
 import MediaLightbox from '@/features/chat/components/MediaLightbox.vue'
+import VideoMessagePlayer from '@/features/chat/components/VideoMessagePlayer.vue'
 
-withDefaults(
-  defineProps<{
-    attachments: MessageAttachment[]
-    compact?: boolean
-    dark?: boolean
-  }>(),
-  { compact: false, dark: false },
+const props = defineProps<{
+  attachments: MessageAttachment[]
+}>()
+
+const lightboxOpen = ref(false)
+const lightboxIndex = ref(0)
+
+const images = computed(() =>
+  props.attachments.filter((item) => item.type === 'IMAGE'),
+)
+const videos = computed(() =>
+  props.attachments.filter((item) => item.type === 'VIDEO'),
+)
+const lightboxItems = computed(() =>
+  images.value.map((item) => ({ src: item.url, alt: 'Imagem enviada' })),
 )
 
-const lightboxSrc = ref('')
-const lightboxAlt = ref('')
+const imageGridClass = computed(() => {
+  const count = images.value.length
+  if (count <= 1) return 'grid-cols-1 max-w-md'
+  if (count === 2) return 'grid-cols-2 max-w-lg'
+  if (count === 3) return 'grid-cols-2 max-w-lg'
+  return 'grid-cols-2 max-w-lg'
+})
 
-function openLightbox(url: string, alt: string) {
-  lightboxSrc.value = resolveMediaUrl(url)
-  lightboxAlt.value = alt
-}
-
-function closeLightbox() {
-  lightboxSrc.value = ''
-  lightboxAlt.value = ''
+function openLightboxAt(index: number) {
+  lightboxIndex.value = index
+  lightboxOpen.value = true
 }
 </script>
 
 <template>
-  <div
-    v-if="attachments.length"
-    class="mt-1.5 grid gap-2"
-    :class="
-      attachments.length > 1 && !compact
-        ? 'max-w-xl grid-cols-1 sm:grid-cols-2'
-        : compact
-          ? 'max-w-xs grid-cols-1'
-          : 'max-w-md grid-cols-1'
-    "
-  >
-    <template v-for="(item, idx) in attachments" :key="item.id || `${item.url}-${idx}`">
+  <div v-if="attachments.length" class="mt-1.5 space-y-2">
+    <div v-if="images.length" class="grid gap-1.5" :class="imageGridClass">
       <button
-        v-if="item.type === 'IMAGE'"
+        v-for="(item, index) in images"
+        :key="item.id"
         type="button"
-        class="media-image-card focus-brand group relative overflow-hidden rounded-xl border text-left"
-        :class="dark ? 'border-white/10 bg-black/30' : 'border-border bg-muted/40'"
+        class="media-thumb border-border bg-muted/40 focus-brand group/img relative overflow-hidden rounded-xl border text-left"
+        :class="
+          images.length === 1
+            ? 'max-h-80'
+            : images.length === 3 && index === 0
+              ? 'col-span-2 aspect-[16/10]'
+              : 'aspect-square'
+        "
         aria-label="Ampliar imagem"
-        @click.stop="openLightbox(item.url, 'Imagem enviada')"
+        @click="openLightboxAt(index)"
       >
         <img
-          :src="resolveMediaUrl(item.url)"
+          :src="item.url"
           alt="Imagem enviada"
           loading="lazy"
-          class="media-image-el w-full object-cover"
-          :class="compact ? 'max-h-48' : 'max-h-80'"
+          class="h-full w-full object-cover transition-transform duration-200"
         />
         <span
-          class="pointer-events-none absolute right-2 bottom-2 flex h-7 w-7 items-center justify-center rounded-lg bg-black/60 text-white opacity-0 transition-opacity group-hover:opacity-100"
-          aria-hidden="true"
+          class="pointer-events-none absolute right-2 bottom-2 flex h-7 w-7 items-center justify-center rounded-md bg-black/60 text-white opacity-0 backdrop-blur-sm transition-opacity duration-150 group-hover/img:opacity-100"
         >
           <Maximize2 class="h-3.5 w-3.5" />
         </span>
       </button>
+    </div>
 
-      <div
-        v-else-if="item.type === 'VIDEO'"
-        class="overflow-hidden rounded-xl border"
-        :class="dark ? 'border-white/10 bg-black/40' : 'border-border bg-black/90'"
-      >
-        <video
-          :src="resolveMediaUrl(item.url)"
-          controls
-          preload="metadata"
-          playsinline
-          class="w-full"
-          :class="compact ? 'max-h-48' : 'max-h-80'"
-        />
-      </div>
-    </template>
+    <div v-if="videos.length" class="flex flex-col gap-2">
+      <VideoMessagePlayer
+        v-for="item in videos"
+        :key="item.id"
+        :src="item.url"
+        :width="item.width"
+        :height="item.height"
+      />
+    </div>
 
     <MediaLightbox
-      :open="Boolean(lightboxSrc)"
-      :src="lightboxSrc"
-      :alt="lightboxAlt"
-      @close="closeLightbox"
+      :open="lightboxOpen"
+      :items="lightboxItems"
+      :initial-index="lightboxIndex"
+      @close="lightboxOpen = false"
     />
   </div>
 </template>
 
 <style scoped>
-.media-image-card {
-  transition:
-    transform 160ms cubic-bezier(0.23, 1, 0.32, 1),
-    border-color 160ms ease;
-}
-
-.media-image-card:active {
-  transform: scale(0.985);
-}
-
-.media-image-el {
-  transition: transform 220ms cubic-bezier(0.23, 1, 0.32, 1);
-}
-
 @media (hover: hover) and (pointer: fine) {
-  .media-image-card:hover .media-image-el {
+  .media-thumb:hover img {
     transform: scale(1.02);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .media-image-card:active,
-  .media-image-card:hover .media-image-el {
-    transform: none;
+  .media-thumb img {
+    transition: none;
   }
 }
 </style>

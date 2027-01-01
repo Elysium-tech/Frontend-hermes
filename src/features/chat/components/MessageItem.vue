@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
-import { Check, Copy, Loader2, Pencil, Reply, Trash2 } from '@lucide/vue'
+import { Check, Copy, Film, Loader2, Pencil, Reply, RotateCcw, Trash2 } from '@lucide/vue'
 import type { Message } from '@/features/chat/types/message.schema'
 import AudioMessagePlayer from '@/features/chat/components/AudioMessagePlayer.vue'
 import LinkPreviewCard from '@/features/chat/components/LinkPreviewCard.vue'
@@ -70,7 +70,7 @@ const canEdit = computed(
     !props.message.deleted &&
     !props.message.pending &&
     !props.message.audio &&
-    props.message.content.length > 0,
+    (props.message.content.length > 0 || props.message.attachments.length > 0),
 )
 const canDelete = computed(
   () => !props.message.deleted && !props.message.pending && (isAuthor.value || isPrivileged.value),
@@ -223,9 +223,38 @@ function reply() {
   })
 }
 
+const removedAttachmentIds = ref<string[]>([])
+
+const remainingEditAttachmentsCount = computed(
+  () =>
+    props.message.attachments.filter(
+      (att) => !att.id || !removedAttachmentIds.value.includes(att.id),
+    ).length,
+)
+
+const canSaveEdit = computed(
+  () =>
+    !savingEdit.value &&
+    (draft.value.trim().length > 0 || remainingEditAttachmentsCount.value > 0),
+)
+
+function isAttachmentRemoved(attachmentId?: string): boolean {
+  return Boolean(attachmentId && removedAttachmentIds.value.includes(attachmentId))
+}
+
+function toggleRemoveAttachment(attachmentId?: string) {
+  if (!attachmentId) return
+  if (removedAttachmentIds.value.includes(attachmentId)) {
+    removedAttachmentIds.value = removedAttachmentIds.value.filter((id) => id !== attachmentId)
+  } else {
+    removedAttachmentIds.value = [...removedAttachmentIds.value, attachmentId]
+  }
+}
+
 async function beginEdit() {
   if (!canEdit.value) return
   draft.value = props.message.content.join('\n')
+  removedAttachmentIds.value = []
   editError.value = ''
   editing.value = true
   await nextTick()
@@ -236,23 +265,30 @@ async function beginEdit() {
 function cancelEdit() {
   editing.value = false
   draft.value = ''
+  removedAttachmentIds.value = []
   editError.value = ''
 }
 
 async function saveEdit() {
   if (savingEdit.value) return
   const text = draft.value.trim()
-  if (!text) {
-    editError.value = 'Digite uma mensagem'
+  if (!text && remainingEditAttachmentsCount.value === 0) {
+    editError.value = 'Digite uma mensagem ou mantenha ao menos um anexo'
     return
   }
   savingEdit.value = true
   editError.value = ''
-  const ok = await chat.editMessage(props.message.id, text)
+  const ok = await chat.editMessage(
+    props.message.id,
+    text,
+    undefined,
+    removedAttachmentIds.value,
+  )
   savingEdit.value = false
   if (ok) {
     editing.value = false
     draft.value = ''
+    removedAttachmentIds.value = []
   } else {
     editError.value = chat.error || 'Não foi possível editar a mensagem'
   }
@@ -424,12 +460,71 @@ async function confirmDelete() {
             />
 
             <MessageAttachments
-              v-if="message.attachments.length"
+              v-if="message.attachments.length && !editing"
               :attachments="message.attachments"
               class="mb-1"
             />
 
             <form v-if="editing" class="mt-1.5 space-y-2" @submit.prevent="saveEdit">
+              <div
+                v-if="message.attachments.length"
+                class="flex flex-wrap gap-2"
+              >
+                <div
+                  v-for="(att, attIdx) in message.attachments"
+                  :key="att.id ?? att.url + attIdx"
+                  class="border-border bg-card flex items-center gap-2 rounded-lg border p-1.5 transition-opacity duration-150"
+                  :class="isAttachmentRemoved(att.id) ? 'opacity-45' : 'opacity-100'"
+                >
+                  <div class="bg-muted h-10 w-10 shrink-0 overflow-hidden rounded-md">
+                    <img
+                      v-if="att.type === 'IMAGE'"
+                      :src="att.url"
+                      alt="Anexo"
+                      class="h-full w-full object-cover"
+                    />
+                    <div
+                      v-else
+                      class="text-muted-foreground flex h-full w-full items-center justify-center"
+                    >
+                      <Film class="h-4 w-4" />
+                    </div>
+                  </div>
+                  <span
+                    class="text-xs font-medium text-foreground"
+                    :class="isAttachmentRemoved(att.id) && 'line-through'"
+                  >
+                    {{ att.type === 'IMAGE' ? 'Imagem' : 'Vídeo' }}
+                  </span>
+                  <button
+                    v-if="att.id"
+                    type="button"
+                    class="focus-brand flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-colors"
+                    :class="
+                      isAttachmentRemoved(att.id)
+                        ? 'text-brand-text hover:bg-brand/15'
+                        : 'text-muted-foreground hover:bg-destructive/15 hover:text-destructive'
+                    "
+                    :aria-label="
+                      isAttachmentRemoved(att.id)
+                        ? 'Restaurar anexo'
+                        : 'Remover anexo'
+                    "
+                    :title="
+                      isAttachmentRemoved(att.id)
+                        ? 'Restaurar anexo'
+                        : 'Remover anexo'
+                    "
+                    @click="toggleRemoveAttachment(att.id)"
+                  >
+                    <RotateCcw
+                      v-if="isAttachmentRemoved(att.id)"
+                      class="h-3.5 w-3.5"
+                    />
+                    <Trash2 v-else class="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
               <textarea
                 ref="editField"
                 v-model="draft"
@@ -440,7 +535,7 @@ async function confirmDelete() {
                 @keydown="onEditKeydown"
               />
               <div class="flex flex-wrap items-center gap-2">
-                <Button type="submit" size="sm" :disabled="savingEdit || !draft.trim()">
+                <Button type="submit" size="sm" :disabled="!canSaveEdit">
                   {{ savingEdit ? 'Salvando...' : 'Salvar' }}
                 </Button>
                 <Button
@@ -536,7 +631,7 @@ async function confirmDelete() {
 
       <div
         v-if="!message.pending && !message.deleted && !editing"
-        class="border-border bg-card absolute -top-3 right-2 flex items-center gap-0.5 rounded-lg border p-0.5 opacity-0 shadow-sm transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
+        class="border-border bg-card pointer-events-none absolute top-1.5 right-2 z-20 flex items-center gap-0.5 rounded-lg border p-0.5 opacity-0 shadow-sm transition-opacity duration-150 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100"
       >
         <button
           type="button"

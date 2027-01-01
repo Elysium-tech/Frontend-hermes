@@ -1,22 +1,84 @@
 <script setup lang="ts">
-import { onBeforeUnmount, watch } from 'vue'
-import { ExternalLink, X } from '@lucide/vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { ChevronLeft, ChevronRight, Download, X, ZoomIn, ZoomOut } from '@lucide/vue'
 
-const props = defineProps<{
-  open: boolean
+export interface LightboxItem {
   src: string
   alt?: string
-}>()
+}
+
+const props = withDefaults(
+  defineProps<{
+    open: boolean
+    items: LightboxItem[]
+    initialIndex?: number
+  }>(),
+  {
+    initialIndex: 0,
+  },
+)
 
 const emit = defineEmits<{
   (e: 'close'): void
 }>()
 
+const currentIndex = ref(0)
+const zoomed = ref(false)
+
+const hasMultiple = computed(() => props.items.length > 1)
+const activeItem = computed(() => props.items[currentIndex.value] ?? null)
+
+function clampIndex(idx: number): number {
+  if (!props.items.length) return 0
+  return Math.max(0, Math.min(props.items.length - 1, idx))
+}
+
+function goPrev() {
+  if (!hasMultiple.value) return
+  zoomed.value = false
+  currentIndex.value =
+    (currentIndex.value - 1 + props.items.length) % props.items.length
+}
+
+function goNext() {
+  if (!hasMultiple.value) return
+  zoomed.value = false
+  currentIndex.value = (currentIndex.value + 1) % props.items.length
+}
+
+function selectIndex(idx: number) {
+  zoomed.value = false
+  currentIndex.value = clampIndex(idx)
+}
+
+function toggleZoom() {
+  zoomed.value = !zoomed.value
+}
+
 function onKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && props.open) {
+  if (!props.open) return
+  if (event.key === 'Escape') {
+    event.preventDefault()
     emit('close')
+  } else if (event.key === 'ArrowLeft') {
+    event.preventDefault()
+    goPrev()
+  } else if (event.key === 'ArrowRight') {
+    event.preventDefault()
+    goNext()
   }
 }
+
+watch(
+  () => [props.open, props.initialIndex] as const,
+  ([isOpen, nextIdx]) => {
+    if (isOpen) {
+      currentIndex.value = clampIndex(nextIdx)
+      zoomed.value = false
+    }
+  },
+  { immediate: true },
+)
 
 watch(
   () => props.open,
@@ -42,40 +104,117 @@ onBeforeUnmount(() => {
   <Teleport to="body">
     <Transition name="lightbox">
       <div
-        v-if="open && src"
-        class="lightbox-backdrop fixed inset-0 z-[100] flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
+        v-if="open && activeItem"
+        class="fixed inset-0 z-50 flex flex-col items-center justify-between bg-black/90 p-4 backdrop-blur-sm"
         role="dialog"
         aria-modal="true"
-        :aria-label="alt || 'Visualizar imagem'"
-        @click.self="emit('close')"
+        aria-label="Visualizador de mídia"
+        @click="emit('close')"
       >
-        <div class="lightbox-panel relative flex max-h-[90vh] max-w-[92vw] flex-col items-center gap-3">
-          <div class="flex w-full items-center justify-end gap-2">
-            <a
-              :href="src"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="focus-brand inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-white/20"
+        <div
+          class="flex w-full max-w-6xl items-center justify-between gap-3"
+          @click.stop
+        >
+          <span
+            v-if="hasMultiple"
+            class="rounded-lg border border-white/15 bg-black/60 px-2.5 py-1 text-xs font-medium text-white/90 tabular-nums"
+          >
+            {{ currentIndex + 1 }} / {{ items.length }}
+          </span>
+          <span v-else />
+
+          <div class="flex items-center gap-2">
+            <button
+              type="button"
+              class="focus-brand inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/15 bg-black/60 text-white/90 transition-colors hover:bg-white/15 hover:text-white"
+              :aria-label="zoomed ? 'Reduzir zoom' : 'Ampliar imagem'"
+              :title="zoomed ? 'Reduzir zoom (1x)' : 'Ampliar (1.75x)'"
+              @click="toggleZoom"
             >
-              <ExternalLink class="h-3.5 w-3.5" />
-              Abrir original
+              <ZoomOut v-if="zoomed" class="h-4 w-4" />
+              <ZoomIn v-else class="h-4 w-4" />
+            </button>
+            <a
+              :href="activeItem.src"
+              download
+              class="focus-brand inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/15 bg-black/60 text-white/90 transition-colors hover:bg-white/15 hover:text-white"
+              aria-label="Baixar imagem"
+              title="Baixar imagem"
+            >
+              <Download class="h-4 w-4" />
             </a>
             <button
               type="button"
-              class="focus-brand flex h-8 w-8 items-center justify-center rounded-lg bg-white/10 text-white transition hover:bg-white/20"
-              aria-label="Fechar visualização"
+              class="focus-brand inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/15 bg-black/60 text-white/90 transition-colors hover:bg-white/15 hover:text-white"
+              aria-label="Fechar"
+              title="Fechar (Esc)"
               @click="emit('close')"
             >
               <X class="h-4 w-4" />
             </button>
           </div>
+        </div>
+
+        <div
+          class="relative flex min-h-0 w-full max-w-6xl flex-1 items-center justify-center overflow-auto py-3"
+          @click.stop="emit('close')"
+        >
+          <button
+            v-if="hasMultiple"
+            type="button"
+            class="focus-brand absolute left-2 z-10 flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-black/65 text-white/90 shadow-lg backdrop-blur-sm transition hover:bg-white/20 hover:text-white"
+            aria-label="Imagem anterior"
+            @click.stop="goPrev"
+          >
+            <ChevronLeft class="h-5 w-5" />
+          </button>
 
           <img
-            :src="src"
-            :alt="alt || 'Imagem ampliada'"
-            class="max-h-[82vh] max-w-[90vw] rounded-xl object-contain shadow-2xl"
+            :key="activeItem.src"
+            :src="activeItem.src"
+            :alt="activeItem.alt || 'Imagem ampliada'"
+            class="lightbox-img max-h-full max-w-full rounded-lg object-contain shadow-2xl select-none"
+            :class="zoomed ? 'cursor-zoom-out scale-[1.75]' : 'cursor-zoom-in scale-100'"
+            @click.stop="toggleZoom"
           />
+
+          <button
+            v-if="hasMultiple"
+            type="button"
+            class="focus-brand absolute right-2 z-10 flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-black/65 text-white/90 shadow-lg backdrop-blur-sm transition hover:bg-white/20 hover:text-white"
+            aria-label="Próxima imagem"
+            @click.stop="goNext"
+          >
+            <ChevronRight class="h-5 w-5" />
+          </button>
         </div>
+
+        <div
+          v-if="hasMultiple"
+          class="flex max-w-full items-center gap-2 overflow-x-auto rounded-xl border border-white/10 bg-black/60 p-1.5 backdrop-blur-sm"
+          @click.stop
+        >
+          <button
+            v-for="(item, idx) in items"
+            :key="item.src + idx"
+            type="button"
+            class="focus-brand relative h-11 w-11 shrink-0 overflow-hidden rounded-lg border-2 transition-all duration-150"
+            :class="
+              idx === currentIndex
+                ? 'border-brand opacity-100 scale-105'
+                : 'border-transparent opacity-55 hover:opacity-85'
+            "
+            :aria-label="`Ir para imagem ${idx + 1}`"
+            @click="selectIndex(idx)"
+          >
+            <img
+              :src="item.src"
+              :alt="item.alt || `Miniatura ${idx + 1}`"
+              class="h-full w-full object-cover"
+            />
+          </button>
+        </div>
+        <div v-else class="h-2" />
       </div>
     </Transition>
   </Teleport>
@@ -87,28 +226,32 @@ onBeforeUnmount(() => {
   transition: opacity 200ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
-.lightbox-enter-active .lightbox-panel,
-.lightbox-leave-active .lightbox-panel {
-  transition:
-    opacity 200ms cubic-bezier(0.23, 1, 0.32, 1),
-    transform 220ms cubic-bezier(0.23, 1, 0.32, 1);
-}
-
 .lightbox-enter-from,
 .lightbox-leave-to {
   opacity: 0;
 }
 
-.lightbox-enter-from .lightbox-panel,
-.lightbox-leave-to .lightbox-panel {
-  opacity: 0;
-  transform: scale(0.95);
+.lightbox-enter-active .lightbox-img,
+.lightbox-leave-active .lightbox-img {
+  transition: transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.lightbox-enter-from .lightbox-img,
+.lightbox-leave-to .lightbox-img {
+  transform: scale(0.96);
+}
+
+.lightbox-img {
+  transition: transform 220ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .lightbox-enter-from .lightbox-panel,
-  .lightbox-leave-to .lightbox-panel {
-    transform: none;
+  .lightbox-enter-active,
+  .lightbox-leave-active,
+  .lightbox-enter-active .lightbox-img,
+  .lightbox-leave-active .lightbox-img,
+  .lightbox-img {
+    transition: none;
   }
 }
 </style>
