@@ -798,6 +798,7 @@ onBeforeUnmount(() => {
               :screen-stream="call.remoteScreenStreams[id]"
               :speaking="call.isSpeaking(id)"
               :sharing="call.isSharing(id)"
+              :connection-state="call.peerConnectionStates[id]"
               @focus-share="focusedUserId = $event"
             />
           </div>

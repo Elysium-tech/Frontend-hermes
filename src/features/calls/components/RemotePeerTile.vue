@@ -8,6 +8,8 @@ import { useCallStore, type CallAudioSource } from '@/features/calls/state/useCa
 import { vTooltip } from '@/shared/components/ui/tooltip'
 import { userColor } from '@/shared/utils/user-color'
 
+import type { PeerConnectionPhase } from '@/features/calls/state/useCallStore'
+
 const props = defineProps<{
   userId: string
   name?: string
@@ -17,6 +19,7 @@ const props = defineProps<{
   speaking?: boolean
   sharing?: boolean
   color?: string | null
+  connectionState?: PeerConnectionPhase
 }>()
 
 const emit = defineEmits<{ (e: 'focus-share', userId: string): void }>()
@@ -181,6 +184,17 @@ function onVolume(source: CallAudioSource, event: Event) {
       >
         <MonitorUp class="h-3.5 w-3.5" />
         Apresentando
+      </span>
+      <span
+        v-else-if="connectionState === 'reconnecting' || connectionState === 'failed'"
+        class="absolute top-2 left-2 inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-semibold"
+        :class="
+          connectionState === 'failed'
+            ? 'bg-red-500/20 text-red-200'
+            : 'bg-amber-500/20 text-amber-200'
+        "
+      >
+        {{ connectionState === 'failed' ? 'Conexão instável' : 'Reconectando…' }}
       </span>
 
       <button

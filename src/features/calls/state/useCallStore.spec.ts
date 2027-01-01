@@ -68,17 +68,28 @@ function makeFakeStream(tracks: MediaStreamTrack[]) {
   } as unknown as MediaStream
 }
 
+const mockFetchGuildCallParticipants = vi.fn().mockResolvedValue({})
+
 const createdPcs: Array<{
   camSender: { replaceTrack: ReturnType<typeof vi.fn> }
   screenSender: { replaceTrack: ReturnType<typeof vi.fn> }
   screenAudioSender: { replaceTrack: ReturnType<typeof vi.fn> }
+  restartIce: ReturnType<typeof vi.fn>
+  pc: {
+    connectionState: string
+    iceConnectionState: string
+    onconnectionstatechange: (() => void) | null
+    oniceconnectionstatechange: (() => void) | null
+    createOffer: ReturnType<typeof vi.fn>
+    close: ReturnType<typeof vi.fn>
+  }
   ontrack: ((e: { track: MediaStreamTrack; transceiver?: unknown }) => void) | null
 }> = []
 
 vi.mock('@/features/calls/services/call.api', () => ({
   DEFAULT_ICE_SERVERS: [],
   fetchIceServers: vi.fn().mockResolvedValue([]),
-  fetchGuildCallParticipants: vi.fn().mockResolvedValue({}),
+  fetchGuildCallParticipants: mockFetchGuildCallParticipants,
   requestLocalMedia: mockRequestLocalMedia,
   requestDisplayMedia: mockRequestDisplayMedia,
   stopStream: (s: MediaStream | null | undefined) => s?.getTracks().forEach((t) => t.stop()),
@@ -111,10 +122,13 @@ vi.mock('@/features/calls/services/call.api', () => ({
     const pcObj = {
       signalingState: 'stable',
       connectionState: 'connected',
+      iceConnectionState: 'connected',
       localDescription: { type: 'offer', sdp: 'v=0' },
       ontrack: null as ((e: { track: MediaStreamTrack; transceiver?: unknown }) => void) | null,
       onicecandidate: null,
-      onconnectionstatechange: null,
+      onconnectionstatechange: null as (() => void) | null,
+      oniceconnectionstatechange: null as (() => void) | null,
+      restartIce: vi.fn(),
       addTrack: vi.fn((track: MediaStreamTrack) =>
         track.kind === 'audio' ? micTransceiver.sender : camSender,
       ),
@@ -136,6 +150,8 @@ vi.mock('@/features/calls/services/call.api', () => ({
       camSender,
       screenSender,
       screenAudioSender,
+      restartIce: pcObj.restartIce,
+      pc: pcObj,
       get ontrack() {
         return pcObj.ontrack
       },
@@ -207,6 +223,7 @@ describe('useCallStore (dual stream)', () => {
         type: 'share',
         data: expect.objectContaining({ sharing: true, screenTrackId: 'local-screen-1' }),
       }),
+      expect.any(Function),
     )
 
     await store.stopScreenShare()
@@ -252,5 +269,110 @@ describe('useCallStore (dual stream)', () => {
     expect(store.remoteStreams['user-peer']?.getVideoTracks().map((t) => t.id)).toContain(
       'peer-cam-track',
     )
+  })
+
+  it('sincroniza startedAt pelo ack de call:join e reseta ao encerrar', async () => {
+    const { useCallStore } = await import('@/features/calls/state/useCallStore')
+    const store = useCallStore()
+
+    mockRequestLocalMedia.mockResolvedValue(makeFakeStream([makeFakeTrack('audio', 'a1')]))
+    mockJoin.mockImplementation((_p, ack) =>
+      ack({
+        ok: true,
+        startedAt: '2027-01-01T12:00:00.000Z',
+        participants: [],
+        chat: [],
+      }),
+    )
+
+    await store.start('g1', 'c1')
+    expect(store.startedAt).toBe(Date.parse('2027-01-01T12:00:00.000Z'))
+
+    store.end()
+    expect(store.startedAt).toBeNull()
+  })
+
+  it('não isola participante quando RTCPeerConnection vai para failed: tenta ICE restart e reconcilia roster', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const { useCallStore } = await import('@/features/calls/state/useCallStore')
+    const store = useCallStore()
+
+    mockRequestLocalMedia.mockResolvedValue(makeFakeStream([makeFakeTrack('audio', 'a1')]))
+    mockJoin.mockImplementation((_p, ack) =>
+      ack({
+        ok: true,
+        startedAt: '2027-01-01T12:00:00.000Z',
+        participants: [{ userId: 'user-peer', displayName: 'Peer', username: 'peer' }],
+        chat: [],
+      }),
+    )
+
+    await store.start('g1', 'c1')
+    signalCallbacks[0]({ from: 'user-peer', to: '*', type: 'announce', data: { joined: true } })
+
+    expect(store.remoteParticipants).toContain('user-peer')
+    const firstPeer = createdPcs[0]
+
+    const flushMicrotasks = async () => {
+      for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    }
+
+    // Tentativa 1: failed dispara ICE restart sem remover participante
+    firstPeer.pc.connectionState = 'failed'
+    firstPeer.pc.onconnectionstatechange?.()
+    await flushMicrotasks()
+
+    expect(store.remoteParticipants).toContain('user-peer')
+    expect(store.peerConnectionStates['user-peer']).toBe('reconnecting')
+    expect(firstPeer.restartIce).toHaveBeenCalledTimes(1)
+    expect(warnSpy).toHaveBeenCalled()
+
+    // Tentativas 2 e 3: recria RTCPeerConnection mantendo participante
+    firstPeer.pc.onconnectionstatechange?.()
+    await flushMicrotasks()
+    expect(createdPcs.length).toBeGreaterThanOrEqual(2)
+    expect(store.remoteParticipants).toContain('user-peer')
+
+    const secondPeer = createdPcs[createdPcs.length - 1]
+    secondPeer.pc.connectionState = 'failed'
+    secondPeer.pc.onconnectionstatechange?.()
+    await flushMicrotasks()
+    expect(store.remoteParticipants).toContain('user-peer')
+
+    // Tentativa 4: esgota tentativas -> reconcilia com backend e remove se saiu da room
+    mockFetchGuildCallParticipants.mockResolvedValueOnce({ c1: [] })
+    const thirdPeer = createdPcs[createdPcs.length - 1]
+    thirdPeer.pc.connectionState = 'failed'
+    thirdPeer.pc.onconnectionstatechange?.()
+    await flushMicrotasks()
+
+    expect(mockFetchGuildCallParticipants).toHaveBeenCalledWith('g1')
+    expect(store.remoteParticipants).not.toContain('user-peer')
+    warnSpy.mockRestore()
+  })
+
+  it('loga warning e faz retry quando call:signal retorna ack com erro', async () => {
+    vi.useFakeTimers()
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const { useCallStore } = await import('@/features/calls/state/useCallStore')
+    const store = useCallStore()
+
+    mockRequestLocalMedia.mockResolvedValue(makeFakeStream([makeFakeTrack('audio', 'a1')]))
+    mockJoin.mockImplementation((_p, ack) => ack({ ok: true, participants: [], chat: [] }))
+    mockSignal.mockImplementationOnce((_payload, ack) => {
+      ack?.({ ok: false, error: 'Falha temporária' })
+    })
+
+    await store.start('g1', 'c1')
+    expect(warnSpy).toHaveBeenCalledWith(
+      '[call] falha ao retransmitir sinal',
+      expect.objectContaining({ type: 'announce' }),
+    )
+
+    vi.advanceTimersByTime(450)
+    expect(mockSignal).toHaveBeenCalledTimes(2)
+
+    warnSpy.mockRestore()
+    vi.useRealTimers()
   })
 })

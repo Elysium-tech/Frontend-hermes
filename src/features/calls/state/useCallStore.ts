@@ -66,10 +66,22 @@ interface PeerEntry {
   videoTransceiver: RTCRtpTransceiver | null
   screenVideoTransceiver: RTCRtpTransceiver | null
   screenAudioTransceiver: RTCRtpTransceiver | null
+  recoveryAttempts: number
+  disconnectTimer: ReturnType<typeof setTimeout> | null
+  recovering: boolean
 }
 
+export type PeerConnectionPhase = 'connecting' | 'connected' | 'reconnecting' | 'failed'
+
 type CallSignalData =
-  | { sharing?: boolean; hasAudio?: boolean; screenTrackId?: string; reply?: boolean; joined?: boolean }
+  | {
+      sharing?: boolean
+      hasAudio?: boolean
+      screenTrackId?: string
+      reply?: boolean
+      joined?: boolean
+      iceRestart?: boolean
+    }
   | null
   | undefined
 
@@ -145,6 +157,7 @@ export const useCallStore = defineStore('call', () => {
   const remoteStreams = ref<Record<string, MediaStream>>({})
   const remoteScreenStreams = ref<Record<string, MediaStream>>({})
   const remoteAudioTracks = shallowRef<Record<string, RemoteAudioTracks>>({})
+  const peerConnectionStates = ref<Record<string, PeerConnectionPhase>>({})
   const audioPreferences = ref<Record<string, CallAudioPreference>>(loadStoredAudioPreferences())
   const localStream = shallowRef<MediaStream | null>(null)
   // Stream bruto do getUserMedia (mic + câmera), preservado para fallback/reenable do RNNoise.
@@ -200,11 +213,58 @@ export const useCallStore = defineStore('call', () => {
   let lastCallConnectionStatus: string | null = null
   let rejoiningCall = false
 
-  function sendSignal(to: string, type: string, data: unknown) {
+  function setPeerConnectionState(userId: string, state: PeerConnectionPhase | null) {
+    if (!userId) return
+    if (state === null) {
+      if (userId in peerConnectionStates.value) {
+        const next = { ...peerConnectionStates.value }
+        delete next[userId]
+        peerConnectionStates.value = next
+      }
+      return
+    }
+    if (peerConnectionStates.value[userId] === state) return
+    peerConnectionStates.value = { ...peerConnectionStates.value, [userId]: state }
+  }
+
+  function clearPeerDisconnectTimer(entry: PeerEntry) {
+    if (entry.disconnectTimer) {
+      clearTimeout(entry.disconnectTimer)
+      entry.disconnectTimer = null
+    }
+  }
+
+  function disposePeerEntry(entry: PeerEntry) {
+    clearPeerDisconnectTimer(entry)
+    entry.pc.onicecandidate = null
+    entry.pc.ontrack = null
+    entry.pc.onconnectionstatechange = null
+    entry.pc.oniceconnectionstatechange = null
+    entry.pc.close()
+  }
+
+  function sendSignal(to: string, type: string, data: unknown, allowRetry = true) {
     const from = selfId.value
     if (!from) return
     const payload: CallSignalPayload = { from, to, type, data }
-    callSocket.signal(payload)
+    const critical =
+      type === CallSignalType.offer ||
+      type === CallSignalType.answer ||
+      type === CallSignalType.announce
+    callSocket.signal(payload, (ack) => {
+      if (ack.ok) return
+      console.warn('[call] falha ao retransmitir sinal', {
+        type,
+        to,
+        error: ack.error,
+        code: ack.code,
+      })
+      if (allowRetry && critical && ack.code !== 'PEER_NOT_IN_ROOM' && phase.value === 'active') {
+        setTimeout(() => {
+          if (phase.value === 'active') sendSignal(to, type, data, false)
+        }, 400)
+      }
+    })
   }
 
   function setPeerSharing(userId: string, active: boolean) {
@@ -300,12 +360,10 @@ export const useCallStore = defineStore('call', () => {
     participants.value = participants.value.filter((id) => id !== userId && id !== '')
     const entry = peers.get(userId)
     if (entry) {
-      entry.pc.onicecandidate = null
-      entry.pc.ontrack = null
-      entry.pc.onconnectionstatechange = null
-      entry.pc.close()
+      disposePeerEntry(entry)
       peers.delete(userId)
     }
+    setPeerConnectionState(userId, null)
     if (remoteStreams.value[userId]) {
       const next = { ...remoteStreams.value }
       delete next[userId]
@@ -707,9 +765,13 @@ export const useCallStore = defineStore('call', () => {
       videoTransceiver: null,
       screenVideoTransceiver: null,
       screenAudioTransceiver: null,
+      recoveryAttempts: 0,
+      disconnectTimer: null,
+      recovering: false,
     }
     if (createTransceivers) ensureLocalTransceivers(entry)
     peers.set(userId, entry)
+    setPeerConnectionState(userId, 'connecting')
 
     pc.onicecandidate = (event) => {
       if (event.candidate) {
@@ -722,17 +784,125 @@ export const useCallStore = defineStore('call', () => {
     }
 
     pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'failed') removeParticipant(userId)
+      if (peers.get(userId) !== entry) return
+      const state = pc.connectionState
+      if (state === 'connected') {
+        clearPeerDisconnectTimer(entry)
+        entry.recoveryAttempts = 0
+        entry.recovering = false
+        setPeerConnectionState(userId, 'connected')
+        return
+      }
+      if (state === 'disconnected') {
+        setPeerConnectionState(userId, 'reconnecting')
+        clearPeerDisconnectTimer(entry)
+        entry.disconnectTimer = setTimeout(() => {
+          entry.disconnectTimer = null
+          if (
+            peers.get(userId) === entry &&
+            (pc.connectionState === 'disconnected' || pc.connectionState === 'failed')
+          ) {
+            void recoverPeerConnection(userId)
+          }
+        }, 3500)
+        return
+      }
+      if (state === 'failed') {
+        clearPeerDisconnectTimer(entry)
+        void recoverPeerConnection(userId)
+      }
+    }
+
+    pc.oniceconnectionstatechange = () => {
+      if (peers.get(userId) !== entry) return
+      if (pc.iceConnectionState === 'failed') {
+        clearPeerDisconnectTimer(entry)
+        void recoverPeerConnection(userId)
+      }
     }
 
     return entry
   }
 
-  async function createOffer(userId: string) {
+  async function recoverPeerConnection(userId: string) {
+    if (phase.value !== 'active' || !participants.value.includes(userId)) return
+    const entry = peers.get(userId)
+    if (!entry || entry.recovering) return
+
+    entry.recovering = true
+    entry.recoveryAttempts += 1
+    const attempt = entry.recoveryAttempts
+    const hasTurn = iceServers.value.some((server) => {
+      const urls = Array.isArray(server.urls) ? server.urls : [server.urls]
+      return urls.some((u) => String(u).toLowerCase().startsWith('turn'))
+    })
+
+    console.warn('[call] falha de conexão WebRTC com peer; tentando recuperar', {
+      userId,
+      attempt,
+      hasTurn,
+    })
+
+    try {
+      if (attempt <= 1) {
+        setPeerConnectionState(userId, 'reconnecting')
+        if (selfId.value && selfId.value > userId) {
+          entry.pc.restartIce?.()
+          await createOffer(userId, { iceRestart: true })
+        } else {
+          const screenTrackId = sharing.value
+            ? screenStream.value?.getVideoTracks()[0]?.id
+            : undefined
+          sendSignal(userId, CallSignalType.announce, {
+            iceRestart: true,
+            sharing: sharing.value,
+            hasAudio: Boolean(screenStream.value?.getAudioTracks().length),
+            ...(screenTrackId ? { screenTrackId } : {}),
+          })
+        }
+        return
+      }
+
+      if (attempt <= 3) {
+        setPeerConnectionState(userId, 'reconnecting')
+        disposePeerEntry(entry)
+        peers.delete(userId)
+        announcedTo.delete(userId)
+        const fresh = ensurePeer(userId)
+        fresh.recoveryAttempts = attempt
+        const screenTrackId = sharing.value
+          ? screenStream.value?.getVideoTracks()[0]?.id
+          : undefined
+        sendSignal(userId, CallSignalType.announce, {
+          iceRestart: true,
+          sharing: sharing.value,
+          hasAudio: Boolean(screenStream.value?.getAudioTracks().length),
+          ...(screenTrackId ? { screenTrackId } : {}),
+        })
+        if (selfId.value && selfId.value > userId) {
+          await createOffer(userId, { iceRestart: true })
+        }
+        return
+      }
+
+      const channels = await fetchGuildCallParticipants(guildId.value)
+      const activeRoster = channels[channelId.value]
+      if (activeRoster && !activeRoster.some((p) => p.userId === userId)) {
+        removeParticipant(userId)
+        return
+      }
+      setPeerConnectionState(userId, 'failed')
+    } finally {
+      const current = peers.get(userId)
+      if (current) current.recovering = false
+    }
+  }
+
+  async function createOffer(userId: string, options?: { iceRestart?: boolean }) {
     const entry = ensurePeer(userId, true)
     if (entry.pc.signalingState !== 'stable') return
     try {
-      const offer = await entry.pc.createOffer()
+      const offer = await entry.pc.createOffer(options)
       await entry.pc.setLocalDescription(offer)
       sendSignal(userId, CallSignalType.offer, entry.pc.localDescription?.toJSON())
     } catch {
@@ -818,8 +988,10 @@ export const useCallStore = defineStore('call', () => {
     addParticipant(from)
     ensurePeer(from)
     applyRemoteShareState(from, data)
-    // Responde uma única vez para o recém-chegado descobrir os peers existentes.
-    if (!announcedTo.has(from)) {
+    const forceIceRestart = Boolean(data?.iceRestart)
+    // Responde uma única vez para o recém-chegado descobrir os peers existentes,
+    // ou quando o peer remoto pede ICE restart explícito.
+    if (!announcedTo.has(from) || forceIceRestart) {
       announcedTo.add(from)
       const screenTrackId = sharing.value
         ? screenStream.value?.getVideoTracks()[0]?.id
@@ -832,7 +1004,9 @@ export const useCallStore = defineStore('call', () => {
       })
     }
     // Regra determinística anti-glare: só o maior userId inicia a oferta.
-    if (selfId.value && selfId.value > from) void createOffer(from)
+    if (selfId.value && selfId.value > from) {
+      void createOffer(from, forceIceRestart ? { iceRestart: true } : undefined)
+    }
   }
 
   function handleShare(from: string, data: CallSignalData) {
@@ -955,12 +1129,10 @@ export const useCallStore = defineStore('call', () => {
 
   function closeAllPeers() {
     peers.forEach((entry) => {
-      entry.pc.onicecandidate = null
-      entry.pc.ontrack = null
-      entry.pc.onconnectionstatechange = null
-      entry.pc.close()
+      disposePeerEntry(entry)
     })
     peers.clear()
+    peerConnectionStates.value = {}
     remoteStreams.value = {}
     remoteScreenStreams.value = {}
     remoteScreenTrackIds.clear()
@@ -1410,6 +1582,7 @@ export const useCallStore = defineStore('call', () => {
     remoteStreams,
     remoteScreenStreams,
     remoteAudioTracks,
+    peerConnectionStates,
     audioPreferences,
     audioPref,
     setUserVolume,
