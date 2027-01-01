@@ -4,6 +4,9 @@ import { ArrowUp, Loader2, Mic } from '@lucide/vue'
 import Avatar from '@/shared/components/ui/Avatar.vue'
 import AudioMessagePlayer from '@/features/chat/components/AudioMessagePlayer.vue'
 import AudioRecordingBar from '@/features/chat/components/AudioRecordingBar.vue'
+import LinkPreviewCard from '@/features/chat/components/LinkPreviewCard.vue'
+import { extractFirstUrl } from '@/features/chat/services/link-preview.api'
+import { tokenizeMessageContent } from '@/features/chat/utils/message-tokenizer'
 import {
   isVoiceRecordingSupported,
   useVoiceRecorder,
@@ -121,8 +124,31 @@ watch(
             v-if="message.content"
             class="text-[13px] leading-snug break-words whitespace-pre-wrap text-neutral-100"
           >
-            {{ message.content }}
+            <template
+              v-for="(tokens, lineIndex) in tokenizeMessageContent(message.content.split('\n'))"
+              :key="lineIndex"
+            >
+              <br v-if="lineIndex > 0" />
+              <template v-for="(token, tokenIndex) in tokens" :key="tokenIndex">
+                <a
+                  v-if="token.type === 'link'"
+                  :href="token.href"
+                  target="_blank"
+                  rel="noopener noreferrer nofollow"
+                  class="break-all text-emerald-300 underline decoration-emerald-400/50 underline-offset-2 transition hover:text-emerald-200"
+                >
+                  {{ token.text }}
+                </a>
+                <template v-else>{{ token.text }}</template>
+              </template>
+            </template>
           </p>
+          <LinkPreviewCard
+            v-if="!message.audioUrl && message.kind !== 'AUDIO' && extractFirstUrl(message.content)"
+            :url="extractFirstUrl(message.content)!"
+            compact
+            dark
+          />
           <AudioMessagePlayer
             v-if="message.audioUrl"
             :src="message.audioUrl"
