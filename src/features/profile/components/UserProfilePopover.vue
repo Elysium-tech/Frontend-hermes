@@ -239,24 +239,24 @@ onBeforeUnmount(() => {
       <div
         class="pointer-events-none absolute z-[5]"
         style="
-          left: -36px;
-          top: -36px;
-          width: 140px;
-          height: 140px;
-          backdrop-filter: blur(12px) saturate(1.12);
-          -webkit-backdrop-filter: blur(12px) saturate(1.12);
+          left: -14px;
+          top: -14px;
+          width: 96px;
+          height: 96px;
+          backdrop-filter: blur(10px) saturate(1.12);
+          -webkit-backdrop-filter: blur(10px) saturate(1.12);
           mask-image: radial-gradient(
             circle closest-side at center,
             #000 0%,
-            #000 56%,
-            rgba(0, 0, 0, 0.55) 78%,
+            #000 82%,
+            rgba(0, 0, 0, 0.45) 92%,
             transparent 100%
           );
           -webkit-mask-image: radial-gradient(
             circle closest-side at center,
             #000 0%,
-            #000 56%,
-            rgba(0, 0, 0, 0.55) 78%,
+            #000 82%,
+            rgba(0, 0, 0, 0.45) 92%,
             transparent 100%
           );
         "
