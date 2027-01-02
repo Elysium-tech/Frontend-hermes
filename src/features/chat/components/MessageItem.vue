@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
-import { Check, Copy, Film, Loader2, Pencil, Reply, RotateCcw, Trash2 } from '@lucide/vue'
+import { Check, Copy, Film, ImageOff, Loader2, Pencil, Reply, RotateCcw, Trash2 } from '@lucide/vue'
+import { resolveMediaUrl } from '@/features/chat/services/audio-media'
 import type { Message } from '@/features/chat/types/message.schema'
 import AudioMessagePlayer from '@/features/chat/components/AudioMessagePlayer.vue'
 import LinkPreviewCard from '@/features/chat/components/LinkPreviewCard.vue'
@@ -224,6 +225,7 @@ function reply() {
 }
 
 const removedAttachmentIds = ref<string[]>([])
+const failedEditThumbIds = ref<Record<string, boolean>>({})
 
 const remainingEditAttachmentsCount = computed(
   () =>
@@ -255,6 +257,7 @@ async function beginEdit() {
   if (!canEdit.value) return
   draft.value = props.message.content.join('\n')
   removedAttachmentIds.value = []
+  failedEditThumbIds.value = {}
   editError.value = ''
   editing.value = true
   await nextTick()
@@ -449,7 +452,7 @@ async function confirmDelete() {
               v-if="message.image"
               class="border-border mt-1 mb-1 max-w-lg overflow-hidden rounded-xl border"
             >
-              <img :src="message.image" alt="Imagem enviada" class="max-h-80 w-full object-cover" />
+              <img :src="resolveMediaUrl(message.image)" alt="Imagem enviada" class="max-h-80 w-full object-cover" />
             </div>
 
             <AudioMessagePlayer
@@ -477,11 +480,18 @@ async function confirmDelete() {
                   :class="isAttachmentRemoved(att.id) ? 'opacity-45' : 'opacity-100'"
                 >
                   <div class="bg-muted h-10 w-10 shrink-0 overflow-hidden rounded-md">
+                    <div
+                      v-if="att.type === 'IMAGE' && failedEditThumbIds[att.id ?? att.url + attIdx]"
+                      class="text-muted-foreground flex h-full w-full items-center justify-center"
+                    >
+                      <ImageOff class="h-4 w-4" />
+                    </div>
                     <img
-                      v-if="att.type === 'IMAGE'"
-                      :src="att.url"
+                      v-else-if="att.type === 'IMAGE'"
+                      :src="resolveMediaUrl(att.url)"
                       alt="Anexo"
                       class="h-full w-full object-cover"
+                      @error="failedEditThumbIds = { ...failedEditThumbIds, [att.id ?? att.url + attIdx]: true }"
                     />
                     <div
                       v-else

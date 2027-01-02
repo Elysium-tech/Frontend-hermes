@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
-import { Download, Maximize, Minimize, Pause, Play, Volume2, VolumeX } from '@lucide/vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { Download, Maximize, Minimize, Pause, Play, RefreshCw, VideoOff, Volume2, VolumeX } from '@lucide/vue'
+import { resolveMediaUrl } from '@/features/chat/services/audio-media'
 
 const props = defineProps<{
   src: string
@@ -18,6 +19,15 @@ const duration = ref(0)
 const rate = ref<1 | 1.5 | 2>(1)
 const controlsVisible = ref(true)
 const isFullscreen = ref(false)
+const retryCount = ref(0)
+const hasError = ref(false)
+
+const resolvedSrc = computed(() => {
+  const base = resolveMediaUrl(props.src)
+  if (!base) return ''
+  if (retryCount.value <= 0) return base
+  return `${base}${base.includes('?') ? '&' : '?'}retry=${retryCount.value}`
+})
 
 let hideTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -108,9 +118,32 @@ async function toggleFullscreen() {
 }
 
 function onLoadedMetadata() {
+  hasError.value = false
   if (!videoEl.value) return
   duration.value = videoEl.value.duration || 0
 }
+
+function onError() {
+  hasError.value = true
+  playing.value = false
+  clearHideTimer()
+}
+
+function retryLoad() {
+  hasError.value = false
+  retryCount.value += 1
+  void nextTick(() => {
+    videoEl.value?.load()
+  })
+}
+
+watch(
+  () => props.src,
+  () => {
+    hasError.value = false
+    retryCount.value = 0
+  },
+)
 
 function onTimeUpdate() {
   if (!videoEl.value) return
@@ -157,114 +190,138 @@ onBeforeUnmount(() => {
     @mousemove="revealControls"
     @mouseleave="playing && (controlsVisible = false)"
   >
-    <video
-      ref="videoEl"
-      :src="src"
-      preload="metadata"
-      playsinline
-      class="block max-h-80 w-full cursor-pointer object-contain bg-black"
-      :class="isFullscreen && '!max-h-screen h-full'"
-      @click="togglePlay"
-      @loadedmetadata="onLoadedMetadata"
-      @timeupdate="onTimeUpdate"
-      @play="onPlay"
-      @pause="onPause"
-      @ended="onEnded"
-    />
-
-    <button
-      type="button"
-      class="center-play focus-brand absolute inset-0 m-auto flex h-12 w-12 items-center justify-center rounded-full bg-black/65 text-white shadow-lg backdrop-blur-sm"
-      :class="playing ? 'pointer-events-none scale-95 opacity-0' : 'scale-100 opacity-100'"
-      aria-label="Reproduzir vídeo"
-      @click.stop="togglePlay"
-    >
-      <Play class="ml-0.5 h-5 w-5 fill-current" />
-    </button>
-
     <div
-      class="control-bar absolute inset-x-0 bottom-0 flex flex-col gap-1.5 bg-gradient-to-t from-black/85 via-black/55 to-transparent px-3 pt-6 pb-2.5 text-white"
-      :class="controlsVisible || !playing ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-1 opacity-0'"
-      @click.stop
+      v-if="hasError"
+      class="bg-muted/40 flex min-h-44 flex-col items-center justify-center gap-2 px-4 py-6 text-center"
     >
-      <div class="relative flex h-3 items-center">
-        <div class="h-1 w-full overflow-hidden rounded-full bg-white/25">
-          <div
-            class="bg-brand h-full rounded-full"
-            :style="{ width: `${progressPercent}%` }"
+      <div class="bg-muted text-muted-foreground flex h-10 w-10 items-center justify-center rounded-full">
+        <VideoOff class="h-5 w-5" />
+      </div>
+      <div class="space-y-0.5">
+        <p class="text-foreground text-xs font-semibold">Vídeo indisponível</p>
+        <p class="text-muted-foreground text-[11px]">Não foi possível carregar este vídeo.</p>
+      </div>
+      <button
+        type="button"
+        class="focus-brand border-border bg-card text-foreground hover:bg-accent mt-1 inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors"
+        @click="retryLoad"
+      >
+        <RefreshCw class="h-3.5 w-3.5" />
+        Tentar novamente
+      </button>
+    </div>
+
+    <template v-else>
+      <video
+        ref="videoEl"
+        :src="resolvedSrc"
+        preload="metadata"
+        playsinline
+        class="block max-h-80 w-full cursor-pointer object-contain bg-black"
+        :class="isFullscreen && '!max-h-screen h-full'"
+        @click="togglePlay"
+        @loadedmetadata="onLoadedMetadata"
+        @timeupdate="onTimeUpdate"
+        @play="onPlay"
+        @pause="onPause"
+        @ended="onEnded"
+        @error="onError"
+      />
+
+      <button
+        type="button"
+        class="center-play focus-brand absolute inset-0 m-auto flex h-12 w-12 items-center justify-center rounded-full bg-black/65 text-white shadow-lg backdrop-blur-sm"
+        :class="playing ? 'pointer-events-none scale-95 opacity-0' : 'scale-100 opacity-100'"
+        aria-label="Reproduzir vídeo"
+        @click.stop="togglePlay"
+      >
+        <Play class="ml-0.5 h-5 w-5 fill-current" />
+      </button>
+
+      <div
+        class="control-bar absolute inset-x-0 bottom-0 flex flex-col gap-1.5 bg-gradient-to-t from-black/85 via-black/55 to-transparent px-3 pt-6 pb-2.5 text-white"
+        :class="controlsVisible || !playing ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-1 opacity-0'"
+        @click.stop
+      >
+        <div class="relative flex h-3 items-center">
+          <div class="h-1 w-full overflow-hidden rounded-full bg-white/25">
+            <div
+              class="bg-brand h-full rounded-full"
+              :style="{ width: `${progressPercent}%` }"
+            />
+          </div>
+          <input
+            type="range"
+            min="0"
+            max="100"
+            step="0.2"
+            :value="progressPercent"
+            aria-label="Progresso do vídeo"
+            class="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+            @input="onSeek"
           />
         </div>
-        <input
-          type="range"
-          min="0"
-          max="100"
-          step="0.2"
-          :value="progressPercent"
-          aria-label="Progresso do vídeo"
-          class="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-          @input="onSeek"
-        />
-      </div>
 
-      <div class="flex items-center justify-between gap-2 text-xs">
-        <div class="flex items-center gap-1.5">
-          <button
-            type="button"
-            class="focus-brand flex h-7 w-7 items-center justify-center rounded-md text-white/90 transition-colors hover:bg-white/15 hover:text-white"
-            :aria-label="playing ? 'Pausar vídeo' : 'Reproduzir vídeo'"
-            @click="togglePlay"
-          >
-            <Pause v-if="playing" class="h-3.5 w-3.5 fill-current" />
-            <Play v-else class="ml-0.5 h-3.5 w-3.5 fill-current" />
-          </button>
+        <div class="flex items-center justify-between gap-2 text-xs">
+          <div class="flex items-center gap-1.5">
+            <button
+              type="button"
+              class="focus-brand flex h-7 w-7 items-center justify-center rounded-md text-white/90 transition-colors hover:bg-white/15 hover:text-white"
+              :aria-label="playing ? 'Pausar vídeo' : 'Reproduzir vídeo'"
+              @click="togglePlay"
+            >
+              <Pause v-if="playing" class="h-3.5 w-3.5 fill-current" />
+              <Play v-else class="ml-0.5 h-3.5 w-3.5 fill-current" />
+            </button>
 
-          <button
-            type="button"
-            class="focus-brand flex h-7 w-7 items-center justify-center rounded-md text-white/90 transition-colors hover:bg-white/15 hover:text-white"
-            :aria-label="muted ? 'Ativar som' : 'Silenciar'"
-            @click="toggleMute"
-          >
-            <VolumeX v-if="muted" class="h-3.5 w-3.5" />
-            <Volume2 v-else class="h-3.5 w-3.5" />
-          </button>
+            <button
+              type="button"
+              class="focus-brand flex h-7 w-7 items-center justify-center rounded-md text-white/90 transition-colors hover:bg-white/15 hover:text-white"
+              :aria-label="muted ? 'Ativar som' : 'Silenciar'"
+              @click="toggleMute"
+            >
+              <VolumeX v-if="muted" class="h-3.5 w-3.5" />
+              <Volume2 v-else class="h-3.5 w-3.5" />
+            </button>
 
-          <span class="ml-0.5 text-[11px] font-medium text-white/85 tabular-nums">
-            {{ formatTime(currentTime) }} / {{ formatTime(duration) }}
-          </span>
-        </div>
+            <span class="ml-0.5 text-[11px] font-medium text-white/85 tabular-nums">
+              {{ formatTime(currentTime) }} / {{ formatTime(duration) }}
+            </span>
+          </div>
 
-        <div class="flex items-center gap-1">
-          <button
-            type="button"
-            class="focus-brand rounded-md px-1.5 py-0.5 text-[11px] font-semibold text-white/90 tabular-nums transition-colors hover:bg-white/15 hover:text-white"
-            aria-label="Velocidade de reprodução"
-            @click="cycleRate"
-          >
-            {{ rate }}x
-          </button>
+          <div class="flex items-center gap-1">
+            <button
+              type="button"
+              class="focus-brand rounded-md px-1.5 py-0.5 text-[11px] font-semibold text-white/90 tabular-nums transition-colors hover:bg-white/15 hover:text-white"
+              aria-label="Velocidade de reprodução"
+              @click="cycleRate"
+            >
+              {{ rate }}x
+            </button>
 
-          <a
-            :href="src"
-            download
-            class="focus-brand flex h-7 w-7 items-center justify-center rounded-md text-white/90 transition-colors hover:bg-white/15 hover:text-white"
-            aria-label="Baixar vídeo"
-            title="Baixar vídeo"
-          >
-            <Download class="h-3.5 w-3.5" />
-          </a>
+            <a
+              :href="resolveMediaUrl(src)"
+              download
+              class="focus-brand flex h-7 w-7 items-center justify-center rounded-md text-white/90 transition-colors hover:bg-white/15 hover:text-white"
+              aria-label="Baixar vídeo"
+              title="Baixar vídeo"
+            >
+              <Download class="h-3.5 w-3.5" />
+            </a>
 
-          <button
-            type="button"
-            class="focus-brand flex h-7 w-7 items-center justify-center rounded-md text-white/90 transition-colors hover:bg-white/15 hover:text-white"
-            :aria-label="isFullscreen ? 'Sair da tela cheia' : 'Tela cheia'"
-            @click="toggleFullscreen"
-          >
-            <Minimize v-if="isFullscreen" class="h-3.5 w-3.5" />
-            <Maximize v-else class="h-3.5 w-3.5" />
-          </button>
+            <button
+              type="button"
+              class="focus-brand flex h-7 w-7 items-center justify-center rounded-md text-white/90 transition-colors hover:bg-white/15 hover:text-white"
+              :aria-label="isFullscreen ? 'Sair da tela cheia' : 'Tela cheia'"
+              @click="toggleFullscreen"
+            >
+              <Minimize v-if="isFullscreen" class="h-3.5 w-3.5" />
+              <Maximize v-else class="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
       </div>
-    </div>
+    </template>
   </div>
 </template>
 

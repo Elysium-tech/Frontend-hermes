@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { ChevronLeft, ChevronRight, Download, X, ZoomIn, ZoomOut } from '@lucide/vue'
+import { ChevronLeft, ChevronRight, Download, ImageOff, RefreshCw, X, ZoomIn, ZoomOut } from '@lucide/vue'
+import { resolveMediaUrl } from '@/features/chat/services/audio-media'
 
 export interface LightboxItem {
   src: string
@@ -24,9 +25,22 @@ const emit = defineEmits<{
 
 const currentIndex = ref(0)
 const zoomed = ref(false)
+const imageError = ref(false)
+const retryNonce = ref(0)
 
 const hasMultiple = computed(() => props.items.length > 1)
 const activeItem = computed(() => props.items[currentIndex.value] ?? null)
+const activeSrc = computed(() => {
+  const base = resolveMediaUrl(activeItem.value?.src)
+  if (!base) return ''
+  if (retryNonce.value <= 0) return base
+  return `${base}${base.includes('?') ? '&' : '?'}retry=${retryNonce.value}`
+})
+
+function retryImage() {
+  imageError.value = false
+  retryNonce.value += 1
+}
 
 function clampIndex(idx: number): number {
   if (!props.items.length) return 0
@@ -75,10 +89,17 @@ watch(
     if (isOpen) {
       currentIndex.value = clampIndex(nextIdx)
       zoomed.value = false
+      imageError.value = false
+      retryNonce.value = 0
     }
   },
   { immediate: true },
 )
+
+watch(currentIndex, () => {
+  imageError.value = false
+  retryNonce.value = 0
+})
 
 watch(
   () => props.open,
@@ -135,7 +156,7 @@ onBeforeUnmount(() => {
               <ZoomIn v-else class="h-4 w-4" />
             </button>
             <a
-              :href="activeItem.src"
+              :href="resolveMediaUrl(activeItem.src)"
               download
               class="focus-brand inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/15 bg-black/60 text-white/90 transition-colors hover:bg-white/15 hover:text-white"
               aria-label="Baixar imagem"
@@ -169,13 +190,34 @@ onBeforeUnmount(() => {
             <ChevronLeft class="h-5 w-5" />
           </button>
 
+          <div
+            v-if="imageError"
+            class="flex flex-col items-center justify-center gap-3 rounded-xl border border-white/15 bg-black/70 px-8 py-10 text-center text-white"
+            @click.stop
+          >
+            <div class="flex h-12 w-12 items-center justify-center rounded-full bg-white/10 text-white/80">
+              <ImageOff class="h-6 w-6" />
+            </div>
+            <p class="text-sm font-medium">Não foi possível carregar a imagem</p>
+            <button
+              type="button"
+              class="focus-brand inline-flex items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-white/20"
+              @click="retryImage"
+            >
+              <RefreshCw class="h-3.5 w-3.5" />
+              Tentar novamente
+            </button>
+          </div>
+
           <img
-            :key="activeItem.src"
-            :src="activeItem.src"
+            v-else
+            :key="activeSrc"
+            :src="activeSrc"
             :alt="activeItem.alt || 'Imagem ampliada'"
             class="lightbox-img max-h-full max-w-full rounded-lg object-contain shadow-2xl select-none"
             :class="zoomed ? 'cursor-zoom-out scale-[1.75]' : 'cursor-zoom-in scale-100'"
             @click.stop="toggleZoom"
+            @error="imageError = true"
           />
 
           <button
@@ -208,7 +250,7 @@ onBeforeUnmount(() => {
             @click="selectIndex(idx)"
           >
             <img
-              :src="item.src"
+              :src="resolveMediaUrl(item.src)"
               :alt="item.alt || `Miniatura ${idx + 1}`"
               class="h-full w-full object-cover"
             />
