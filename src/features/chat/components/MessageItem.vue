@@ -193,10 +193,72 @@ function jumpToReply(messageId: string) {
   window.setTimeout(() => target.classList.remove('reply-target-flash'), 1500)
 }
 
-async function copyText() {
-  const text =
-    props.message.content.join('\n') || (props.message.audio ? 'Mensagem de áudio' : '')
-  if (!text) return
+const hasText = computed(() => props.message.content.join('').trim().length > 0)
+
+const singleImageUrl = computed<string | null>(() => {
+  if (hasText.value || props.message.audio) return null
+  const imgs = props.message.attachments.filter((a) => a.type === 'IMAGE')
+  const vids = props.message.attachments.filter((a) => a.type === 'VIDEO')
+  if (imgs.length === 1 && vids.length === 0) return imgs[0].url
+  if (imgs.length === 0 && vids.length === 0 && props.message.image) return props.message.image
+  return null
+})
+
+const supportsImageClipboard =
+  typeof navigator !== 'undefined' &&
+  typeof navigator.clipboard?.write === 'function' &&
+  typeof ClipboardItem !== 'undefined'
+
+const copyMode = computed<'text' | 'image' | null>(() => {
+  if (hasText.value) return 'text'
+  if (singleImageUrl.value && supportsImageClipboard) return 'image'
+  return null
+})
+
+async function blobToPng(blob: Blob): Promise<Blob> {
+  if (blob.type === 'image/png') return blob
+  const objectUrl = URL.createObjectURL(blob)
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image()
+      el.onload = () => resolve(el)
+      el.onerror = () => reject(new Error('Falha ao decodificar imagem'))
+      el.src = objectUrl
+    })
+    const canvas = document.createElement('canvas')
+    canvas.width = img.naturalWidth || img.width
+    canvas.height = img.naturalHeight || img.height
+    const ctx = canvas.getContext('2d')
+    if (!ctx) throw new Error('Canvas indisponível')
+    ctx.drawImage(img, 0, 0)
+    const pngBlob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((b) => resolve(b), 'image/png'),
+    )
+    if (!pngBlob) throw new Error('Falha ao converter para PNG')
+    return pngBlob
+  } finally {
+    URL.revokeObjectURL(objectUrl)
+  }
+}
+
+async function copyMessage() {
+  if (!copyMode.value) return
+  if (copyMode.value === 'image' && singleImageUrl.value) {
+    try {
+      const res = await fetch(resolveMediaUrl(singleImageUrl.value))
+      if (!res.ok) return
+      const pngBlob = await blobToPng(await res.blob())
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })])
+      copied.value = true
+      setTimeout(() => (copied.value = false), 1500)
+    } catch {
+      return
+    }
+    return
+  }
+
+  const text = props.message.content.join('\n')
+  if (!text.trim()) return
   try {
     await navigator.clipboard.writeText(text)
   } catch {
@@ -211,10 +273,19 @@ async function copyText() {
   setTimeout(() => (copied.value = false), 1500)
 }
 
+function mediaFallbackExcerpt(): string {
+  if (props.message.audio) return 'Mensagem de áudio'
+  const imgs = props.message.attachments.filter((a) => a.type === 'IMAGE').length
+  const vids = props.message.attachments.filter((a) => a.type === 'VIDEO').length
+  if (imgs > 0 && vids > 0) return 'Mídia'
+  if (imgs > 0) return imgs === 1 ? 'Imagem' : `${imgs} imagens`
+  if (vids > 0) return vids === 1 ? 'Vídeo' : `${vids} vídeos`
+  if (props.message.image) return 'Imagem'
+  return ''
+}
+
 function reply() {
-  const excerpt =
-    props.message.content.join(' ').trim() ||
-    (props.message.audio ? 'Mensagem de áudio' : '')
+  const excerpt = props.message.content.join(' ').trim() || mediaFallbackExcerpt()
   emit('reply', {
     messageId: props.message.id,
     author: props.message.author,
@@ -673,11 +744,26 @@ async function confirmDelete() {
           <Trash2 class="h-4 w-4" />
         </button>
         <button
+          v-if="copyMode"
           type="button"
           class="focus-brand text-muted-foreground hover:bg-accent hover:text-foreground flex h-8 w-8 items-center justify-center rounded-md"
-          :aria-label="copied ? 'Texto copiado' : 'Copiar texto'"
-          v-tooltip="copied ? 'Copiado' : 'Copiar'"
-          @click="copyText"
+          :aria-label="
+            copied
+              ? copyMode === 'image'
+                ? 'Imagem copiada'
+                : 'Texto copiado'
+              : copyMode === 'image'
+                ? 'Copiar imagem'
+                : 'Copiar texto'
+          "
+          v-tooltip="
+            copied
+              ? 'Copiado'
+              : copyMode === 'image'
+                ? 'Copiar imagem'
+                : 'Copiar texto'
+          "
+          @click="copyMessage"
         >
           <Check v-if="copied" class="text-presence-online h-4 w-4" />
           <Copy v-else class="h-4 w-4" />

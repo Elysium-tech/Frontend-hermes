@@ -116,7 +116,7 @@ function openLightboxAt(index: number) {
           class="media-thumb border-border bg-muted/40 focus-brand group/img relative overflow-hidden rounded-xl border text-left"
           :class="
             images.length === 1
-              ? 'max-h-80'
+              ? 'max-h-80 w-fit max-w-full'
               : images.length === 3 && index === 0
                 ? 'col-span-2 aspect-[16/10]'
                 : 'aspect-square'
@@ -128,7 +128,12 @@ function openLightboxAt(index: number) {
             :src="imageSrc(item, index)"
             alt="Imagem enviada"
             loading="lazy"
-            class="h-full w-full object-cover transition-transform duration-200"
+            class="transition-transform duration-200"
+            :class="
+              images.length === 1
+                ? 'max-h-80 w-auto max-w-full bg-black/25 object-contain'
+                : 'h-full w-full object-cover'
+            "
             @error="onImageError(itemKey(item, index))"
             @load="onImageLoad(itemKey(item, index))"
           />
