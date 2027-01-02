@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { ImageOff, Maximize2, RefreshCw } from '@lucide/vue'
 import type { MessageAttachment } from '@/features/chat/types/message.schema'
-import MediaLightbox from '@/features/chat/components/MediaLightbox.vue'
+import MediaLightbox, { type LightboxItem } from '@/features/chat/components/MediaLightbox.vue'
 import VideoMessagePlayer from '@/features/chat/components/VideoMessagePlayer.vue'
 import { resolveMediaUrl } from '@/features/chat/services/audio-media'
 
@@ -21,9 +21,18 @@ const images = computed(() =>
 const videos = computed(() =>
   props.attachments.filter((item) => item.type === 'VIDEO'),
 )
-const lightboxItems = computed(() =>
-  images.value.map((item) => ({ src: resolveMediaUrl(item.url), alt: 'Imagem enviada' })),
-)
+const lightboxItems = computed<LightboxItem[]>(() => [
+  ...images.value.map((item) => ({
+    type: 'IMAGE' as const,
+    src: resolveMediaUrl(item.url),
+    alt: 'Imagem enviada',
+  })),
+  ...videos.value.map((item) => ({
+    type: 'VIDEO' as const,
+    src: resolveMediaUrl(item.url),
+    alt: 'Vídeo enviado',
+  })),
+])
 
 function itemKey(item: MessageAttachment, index: number): string {
   return item.id ?? `${item.url}-${index}`
@@ -134,11 +143,13 @@ function openLightboxAt(index: number) {
 
     <div v-if="videos.length" class="flex flex-col gap-2">
       <VideoMessagePlayer
-        v-for="item in videos"
-        :key="item.id"
+        v-for="(item, videoIndex) in videos"
+        :key="item.id ?? item.url + videoIndex"
         :src="item.url"
         :width="item.width"
         :height="item.height"
+        expandable
+        @expand="openLightboxAt(images.length + videoIndex)"
       />
     </div>
 

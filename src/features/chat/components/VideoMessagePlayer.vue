@@ -1,12 +1,24 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { Download, Maximize, Minimize, Pause, Play, RefreshCw, VideoOff, Volume2, VolumeX } from '@lucide/vue'
+import { Download, Maximize, Maximize2, Minimize, Pause, Play, RefreshCw, VideoOff, Volume2, VolumeX } from '@lucide/vue'
 import { resolveMediaUrl } from '@/features/chat/services/audio-media'
 
-const props = defineProps<{
-  src: string
-  width?: number | null
-  height?: number | null
+const props = withDefaults(
+  defineProps<{
+    src: string
+    width?: number | null
+    height?: number | null
+    lightbox?: boolean
+    expandable?: boolean
+  }>(),
+  {
+    lightbox: false,
+    expandable: false,
+  },
+)
+
+const emit = defineEmits<{
+  (e: 'expand'): void
 }>()
 
 const containerEl = ref<HTMLElement | null>(null)
@@ -186,7 +198,8 @@ onBeforeUnmount(() => {
 <template>
   <div
     ref="containerEl"
-    class="video-player border-border relative w-full max-w-md overflow-hidden rounded-xl border bg-black select-none"
+    class="video-player group/video border-border relative overflow-hidden rounded-xl border bg-black select-none"
+    :class="lightbox ? 'w-[min(85vw,960px)] max-w-full' : 'w-full max-w-md'"
     @mousemove="revealControls"
     @mouseleave="playing && (controlsVisible = false)"
   >
@@ -217,8 +230,11 @@ onBeforeUnmount(() => {
         :src="resolvedSrc"
         preload="metadata"
         playsinline
-        class="block max-h-80 w-full cursor-pointer object-contain bg-black"
-        :class="isFullscreen && '!max-h-screen h-full'"
+        class="block w-full cursor-pointer object-contain bg-black"
+        :class="[
+          lightbox ? 'max-h-[76vh]' : 'max-h-80',
+          isFullscreen && '!max-h-screen h-full',
+        ]"
         @click="togglePlay"
         @loadedmetadata="onLoadedMetadata"
         @timeupdate="onTimeUpdate"
@@ -227,6 +243,17 @@ onBeforeUnmount(() => {
         @ended="onEnded"
         @error="onError"
       />
+
+      <button
+        v-if="expandable"
+        type="button"
+        class="focus-brand absolute top-2 right-2 z-10 flex h-8 w-8 items-center justify-center rounded-md bg-black/60 text-white/90 opacity-0 backdrop-blur-sm transition-opacity duration-150 group-hover/video:opacity-100 focus-visible:opacity-100 hover:bg-black/80 hover:text-white"
+        aria-label="Abrir no visualizador"
+        title="Abrir no visualizador"
+        @click.stop="emit('expand')"
+      >
+        <Maximize2 class="h-4 w-4" />
+      </button>
 
       <button
         type="button"

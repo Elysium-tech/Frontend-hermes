@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { ChevronLeft, ChevronRight, Download, ImageOff, RefreshCw, X, ZoomIn, ZoomOut } from '@lucide/vue'
+import { ChevronLeft, ChevronRight, Download, Film, ImageOff, Play, RefreshCw, X } from '@lucide/vue'
 import { resolveMediaUrl } from '@/features/chat/services/audio-media'
+import VideoMessagePlayer from '@/features/chat/components/VideoMessagePlayer.vue'
 
 export interface LightboxItem {
+  type: 'IMAGE' | 'VIDEO'
   src: string
   alt?: string
 }
@@ -24,7 +26,6 @@ const emit = defineEmits<{
 }>()
 
 const currentIndex = ref(0)
-const zoomed = ref(false)
 const imageError = ref(false)
 const retryNonce = ref(0)
 const failedThumbs = ref<Record<number, boolean>>({})
@@ -50,24 +51,17 @@ function clampIndex(idx: number): number {
 
 function goPrev() {
   if (!hasMultiple.value) return
-  zoomed.value = false
   currentIndex.value =
     (currentIndex.value - 1 + props.items.length) % props.items.length
 }
 
 function goNext() {
   if (!hasMultiple.value) return
-  zoomed.value = false
   currentIndex.value = (currentIndex.value + 1) % props.items.length
 }
 
 function selectIndex(idx: number) {
-  zoomed.value = false
   currentIndex.value = clampIndex(idx)
-}
-
-function toggleZoom() {
-  zoomed.value = !zoomed.value
 }
 
 function onKeydown(event: KeyboardEvent) {
@@ -89,7 +83,6 @@ watch(
   ([isOpen, nextIdx]) => {
     if (isOpen) {
       currentIndex.value = clampIndex(nextIdx)
-      zoomed.value = false
       imageError.value = false
       retryNonce.value = 0
       failedThumbs.value = {}
@@ -147,22 +140,12 @@ onBeforeUnmount(() => {
           <span v-else />
 
           <div class="flex items-center gap-2">
-            <button
-              type="button"
-              class="focus-brand inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/15 bg-black/60 text-white/90 transition-colors hover:bg-white/15 hover:text-white"
-              :aria-label="zoomed ? 'Reduzir zoom' : 'Ampliar imagem'"
-              :title="zoomed ? 'Reduzir zoom (1x)' : 'Ampliar (1.75x)'"
-              @click="toggleZoom"
-            >
-              <ZoomOut v-if="zoomed" class="h-4 w-4" />
-              <ZoomIn v-else class="h-4 w-4" />
-            </button>
             <a
               :href="resolveMediaUrl(activeItem.src)"
               download
               class="focus-brand inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/15 bg-black/60 text-white/90 transition-colors hover:bg-white/15 hover:text-white"
-              aria-label="Baixar imagem"
-              title="Baixar imagem"
+              :aria-label="activeItem.type === 'VIDEO' ? 'Baixar vídeo' : 'Baixar imagem'"
+              :title="activeItem.type === 'VIDEO' ? 'Baixar vídeo' : 'Baixar imagem'"
             >
               <Download class="h-4 w-4" />
             </a>
@@ -179,21 +162,29 @@ onBeforeUnmount(() => {
         </div>
 
         <div
-          class="relative flex min-h-0 w-full max-w-6xl flex-1 items-center justify-center overflow-auto py-3"
+          class="relative flex min-h-0 w-full max-w-6xl flex-1 items-center justify-center overflow-hidden py-3"
           @click.stop="emit('close')"
         >
           <button
             v-if="hasMultiple"
             type="button"
             class="focus-brand absolute left-2 z-10 flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-black/65 text-white/90 shadow-lg backdrop-blur-sm transition hover:bg-white/20 hover:text-white"
-            aria-label="Imagem anterior"
+            aria-label="Mídia anterior"
             @click.stop="goPrev"
           >
             <ChevronLeft class="h-5 w-5" />
           </button>
 
+          <VideoMessagePlayer
+            v-if="activeItem.type === 'VIDEO'"
+            :key="activeSrc"
+            :src="activeSrc"
+            lightbox
+            @click.stop
+          />
+
           <div
-            v-if="imageError"
+            v-else-if="imageError"
             class="flex flex-col items-center justify-center gap-3 rounded-xl border border-white/15 bg-black/70 px-8 py-10 text-center text-white"
             @click.stop
           >
@@ -216,9 +207,8 @@ onBeforeUnmount(() => {
             :key="activeSrc"
             :src="activeSrc"
             :alt="activeItem.alt || 'Imagem ampliada'"
-            class="lightbox-img max-h-full max-w-full rounded-lg object-contain shadow-2xl select-none"
-            :class="zoomed ? 'cursor-zoom-out scale-[1.75]' : 'cursor-zoom-in scale-100'"
-            @click.stop="toggleZoom"
+            class="lightbox-img h-[min(76vh,680px)] w-[min(85vw,960px)] rounded-lg object-contain drop-shadow-2xl select-none"
+            @click.stop
             @error="imageError = true"
           />
 
@@ -226,7 +216,7 @@ onBeforeUnmount(() => {
             v-if="hasMultiple"
             type="button"
             class="focus-brand absolute right-2 z-10 flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-black/65 text-white/90 shadow-lg backdrop-blur-sm transition hover:bg-white/20 hover:text-white"
-            aria-label="Próxima imagem"
+            aria-label="Próxima mídia"
             @click.stop="goNext"
           >
             <ChevronRight class="h-5 w-5" />
@@ -248,22 +238,47 @@ onBeforeUnmount(() => {
                 ? 'border-brand opacity-100 scale-105'
                 : 'border-transparent opacity-55 hover:opacity-85'
             "
-            :aria-label="`Ir para imagem ${idx + 1}`"
+            :aria-label="`Ir para mídia ${idx + 1}`"
             @click="selectIndex(idx)"
           >
-            <div
-              v-if="failedThumbs[idx]"
-              class="flex h-full w-full items-center justify-center bg-white/10 text-white/60"
-            >
-              <ImageOff class="h-4 w-4" />
-            </div>
-            <img
-              v-else
-              :src="resolveMediaUrl(item.src)"
-              :alt="item.alt || `Miniatura ${idx + 1}`"
-              class="h-full w-full object-cover"
-              @error="failedThumbs = { ...failedThumbs, [idx]: true }"
-            />
+            <template v-if="item.type === 'VIDEO'">
+              <div
+                v-if="failedThumbs[idx]"
+                class="flex h-full w-full items-center justify-center bg-white/10 text-white/60"
+              >
+                <Film class="h-4 w-4" />
+              </div>
+              <template v-else>
+                <video
+                  :src="resolveMediaUrl(item.src)"
+                  muted
+                  preload="metadata"
+                  class="h-full w-full object-cover"
+                  @error="failedThumbs = { ...failedThumbs, [idx]: true }"
+                />
+                <span
+                  class="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/35 text-white"
+                >
+                  <Play class="h-3.5 w-3.5 fill-current drop-shadow" />
+                </span>
+              </template>
+            </template>
+
+            <template v-else>
+              <div
+                v-if="failedThumbs[idx]"
+                class="flex h-full w-full items-center justify-center bg-white/10 text-white/60"
+              >
+                <ImageOff class="h-4 w-4" />
+              </div>
+              <img
+                v-else
+                :src="resolveMediaUrl(item.src)"
+                :alt="item.alt || `Miniatura ${idx + 1}`"
+                class="h-full w-full object-cover"
+                @error="failedThumbs = { ...failedThumbs, [idx]: true }"
+              />
+            </template>
           </button>
         </div>
         <div v-else class="h-2" />
@@ -293,16 +308,11 @@ onBeforeUnmount(() => {
   transform: scale(0.96);
 }
 
-.lightbox-img {
-  transition: transform 220ms cubic-bezier(0.23, 1, 0.32, 1);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .lightbox-enter-active,
   .lightbox-leave-active,
   .lightbox-enter-active .lightbox-img,
-  .lightbox-leave-active .lightbox-img,
-  .lightbox-img {
+  .lightbox-leave-active .lightbox-img {
     transition: none;
   }
 }
