@@ -1,3 +1,6 @@
+import type { MessageAttachment } from '@/features/chat/types/message.schema'
+import type { MediaAttachmentPayload } from '@/features/chat/services/media-upload'
+
 export interface CallParticipant {
   userId: string
   displayName: string
@@ -18,6 +21,7 @@ export interface CallChatMessage {
   kind?: string
   audioUrl?: string | null
   audioDurationMs?: number | null
+  attachments?: MessageAttachment[]
   createdAt: string
 }
 
@@ -37,6 +41,7 @@ export interface CallChatSendPayload {
   content: string
   clientMessageId: string
   audio?: import('@/shared/types/audio').AudioAttachment
+  attachments?: MediaAttachmentPayload[]
 }
 
 export interface CallChatAck {

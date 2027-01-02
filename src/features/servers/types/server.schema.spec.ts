@@ -54,7 +54,7 @@ describe('server.schema', () => {
     expect(
       CreateGuildSchema.safeParse({
         name: 'Comunidade',
-        iconUrl: 'https://cdn.example/logo.webp',
+        iconUrl: '/media/image/11111111-2222-3333-4444-555555555555.webp',
       }).success,
     ).toBe(true)
     expect(
@@ -63,6 +63,12 @@ describe('server.schema', () => {
         iconUrl: '',
       }).success,
     ).toBe(true)
+    expect(
+      CreateGuildSchema.safeParse({
+        name: 'Comunidade',
+        iconUrl: 'https://cdn.example/logo.webp',
+      }).success,
+    ).toBe(false)
     expect(
       CreateGuildSchema.safeParse({
         name: 'Comunidade',

@@ -42,6 +42,7 @@ import {
   unlockUiSounds,
 } from '@/shared/services/sound-effects'
 import type { AudioAttachment } from '@/shared/types/audio'
+import type { MediaAttachmentPayload } from '@/features/chat/services/media-upload'
 
 export type CallPhase = 'idle' | 'connecting' | 'active' | 'ended'
 export type CallAudioSource = 'mic' | 'presentation'
@@ -485,9 +486,14 @@ export const useCallStore = defineStore('call', () => {
     if (open) markCallChatRead()
   }
 
-  function sendCallEntry(content: string, audio?: AudioAttachment): boolean {
+  function sendCallEntry(
+    content: string,
+    audio?: AudioAttachment,
+    attachments?: MediaAttachmentPayload[],
+  ): boolean {
     const text = content.trim()
-    if ((!text && !audio) || phase.value !== 'active') return false
+    const mediaList = attachments ?? []
+    if ((!text && !audio && !mediaList.length) || phase.value !== 'active') return false
     const auth = useAuthStore()
     const clientMessageId = newClientId()
     const tempId = `pending-${clientMessageId}`
@@ -504,6 +510,12 @@ export const useCallStore = defineStore('call', () => {
             kind: 'AUDIO',
             audioUrl: audio.url,
             audioDurationMs: audio.durationMs,
+          }
+        : {}),
+      ...(mediaList.length
+        ? {
+            kind: mediaList.some((m) => m.type === 'VIDEO') ? 'VIDEO' : 'IMAGE',
+            attachments: mediaList,
           }
         : {}),
       createdAt: new Date().toISOString(),
@@ -530,7 +542,12 @@ export const useCallStore = defineStore('call', () => {
 
     try {
       callSocket.sendChat(
-        { content: text, clientMessageId, ...(audio ? { audio } : {}) },
+        {
+          content: text,
+          clientMessageId,
+          ...(audio ? { audio } : {}),
+          ...(mediaList.length ? { attachments: mediaList } : {}),
+        },
         (ack) => {
           if (!ack.ok) {
             markFailed(ack.error ?? 'Falha ao enviar mensagem')
@@ -556,6 +573,10 @@ export const useCallStore = defineStore('call', () => {
 
   function sendCallAudio(audio: AudioAttachment): boolean {
     return sendCallEntry('', audio)
+  }
+
+  function sendCallMedia(attachments: MediaAttachmentPayload[], caption = ''): boolean {
+    return sendCallEntry(caption, undefined, attachments)
   }
 
   // ---- Speaking (borda verde) ----
@@ -1619,6 +1640,7 @@ export const useCallStore = defineStore('call', () => {
     loadGuildParticipants,
     sendCallChat,
     sendCallAudio,
+    sendCallMedia,
     markCallChatRead,
     dismissCallChatNotice,
     setCallChatOpen,

@@ -4,6 +4,7 @@ import { Check, ChevronDown, Copy, Hash, Pencil, Plus, Share2, Trash2, UserPlus,
 import { onClickOutside } from '@vueuse/core'
 import { guildShort, type Server } from '@/features/servers/types/server.schema'
 import type { CallParticipant } from '@/features/calls/types/call.types'
+import { resolveMediaUrl } from '@/features/chat/services/audio-media'
 import { cn } from '@/shared/utils/cn'
 import { userColor } from '@/shared/utils/user-color'
 import UserBar from '@/features/workspace/components/UserBar.vue'
@@ -43,7 +44,9 @@ const inviteInfo = ref('')
 const inviteError = ref('')
 const copied = ref(false)
 const headerIconFailed = ref(false)
-const serverIconUrl = computed(() => props.server?.iconUrl ?? null)
+const serverIconUrl = computed(() =>
+  props.server?.iconUrl ? resolveMediaUrl(props.server.iconUrl) : null,
+)
 
 watch(serverIconUrl, () => {
   headerIconFailed.value = false

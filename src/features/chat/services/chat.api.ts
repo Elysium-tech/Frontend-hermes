@@ -1,6 +1,7 @@
 import { api } from '@/services/api'
 import type { ApiResponse } from '@/shared/types/api'
-import type { Message } from '@/features/chat/types/message.schema'
+import type { Message, MessageAttachment } from '@/features/chat/types/message.schema'
+import type { MediaAttachmentPayload } from '@/features/chat/services/media-upload'
 import type { AudioAttachment } from '@/shared/types/audio'
 
 export interface BackendMessageReply {
@@ -32,6 +33,7 @@ export interface BackendMessage {
   kind?: string
   audioUrl?: string | null
   audioDurationMs?: number | null
+  attachments?: MessageAttachment[]
   text?: string
   body?: string
   timestamp?: string
@@ -114,6 +116,7 @@ export function mapBackendMessage(raw: BackendMessage): Message {
       !deleted && raw.audioUrl
         ? { url: raw.audioUrl, durationMs: Math.max(1, raw.audioDurationMs ?? 1) }
         : undefined,
+    attachments: deleted ? [] : (raw.attachments ?? []),
     timestamp: pickTimestamp(raw),
     createdAt: raw.createdAt ?? raw.timestamp,
     dateLabel: raw.dateLabel,
@@ -183,6 +186,7 @@ export const chatApi = {
     clientMessageId: string,
     audio?: AudioAttachment,
     replyToId?: string | null,
+    attachments?: MediaAttachmentPayload[],
   ): Promise<ApiResponse<SendMessageBody>> {
     const { data } = await api.post<ApiResponse<SendMessageBody>>(
       `/channels/${encodeURIComponent(channelId)}/messages`,
@@ -190,6 +194,7 @@ export const chatApi = {
         content,
         clientMessageId,
         ...(audio ? { audio } : {}),
+        ...(attachments?.length ? { attachments } : {}),
         ...(replyToId ? { replyToId } : {}),
       },
     )
@@ -200,10 +205,14 @@ export const chatApi = {
     channelId: string,
     messageId: string,
     content: string,
+    removeAttachmentIds?: string[],
   ): Promise<ApiResponse<BackendMessage>> {
     const { data } = await api.patch<ApiResponse<BackendMessage>>(
       `/channels/${encodeURIComponent(channelId)}/messages/${encodeURIComponent(messageId)}`,
-      { content },
+      {
+        content,
+        ...(removeAttachmentIds?.length ? { removeAttachmentIds } : {}),
+      },
     )
     return data
   },

@@ -77,16 +77,12 @@ export const GUILD_PERMISSIONS = {
   inviteCreate: 'invite:create',
 } as const
 
+const MEDIA_IMAGE_PATH_PATTERN = /^\/media\/image\/[a-f0-9-]{36}\.(jpg|png|gif|webp)$/
+
 export function isValidGuildIconUrl(value: string): boolean {
   const trimmed = value.trim()
   if (!trimmed) return true
-  if (trimmed.length > 500) return false
-  try {
-    const parsed = new URL(trimmed)
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
-  } catch {
-    return false
-  }
+  return MEDIA_IMAGE_PATH_PATTERN.test(trimmed)
 }
 
 export const CreateGuildSchema = z.object({
@@ -94,8 +90,7 @@ export const CreateGuildSchema = z.object({
   description: z.string().max(200, 'Descrição deve ter no máximo 200 caracteres').optional().or(z.literal('')),
   iconUrl: z
     .string()
-    .max(500, 'URL da imagem deve ter no máximo 500 caracteres')
-    .refine(isValidGuildIconUrl, 'Informe uma URL http:// ou https:// válida')
+    .refine(isValidGuildIconUrl, 'Imagem do servidor inválida. Envie um arquivo de imagem.')
     .optional()
     .or(z.literal('')),
 })

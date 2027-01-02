@@ -1,13 +1,22 @@
 <script setup lang="ts">
+import { computed, ref, watch } from 'vue'
 import { cn } from '@/shared/utils/cn'
+import { resolveMediaUrl } from '@/features/chat/services/audio-media'
 
-defineProps<{
+const props = defineProps<{
   src?: string
   alt?: string
   fallback?: string
   class?: string
   status?: 'online' | 'idle' | 'dnd' | 'offline' | 'invisible'
 }>()
+
+const imageFailed = ref(false)
+const resolvedSrc = computed(() => (props.src ? resolveMediaUrl(props.src) : ''))
+
+watch(resolvedSrc, () => {
+  imageFailed.value = false
+})
 
 const statusColor: Record<string, string> = {
   online: 'bg-presence-online',
@@ -29,10 +38,11 @@ const statusColor: Record<string, string> = {
       "
     >
       <img
-        v-if="src"
-        :src="src"
+        v-if="resolvedSrc && !imageFailed"
+        :src="resolvedSrc"
         :alt="alt ?? fallback ?? 'avatar'"
         class="h-full w-full object-cover"
+        @error="imageFailed = true"
       />
       <span v-else>{{ (fallback ?? '?').slice(0, 2).toUpperCase() }}</span>
     </span>
