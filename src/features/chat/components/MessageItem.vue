@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
-import { Check, Copy, Loader2, Pencil, Reply, Trash2 } from '@lucide/vue'
+import { Check, Copy, Film, ImageOff, Loader2, Pencil, Reply, RotateCcw, Trash2 } from '@lucide/vue'
+import { resolveMediaUrl } from '@/features/chat/services/audio-media'
 import type { Message } from '@/features/chat/types/message.schema'
 import AudioMessagePlayer from '@/features/chat/components/AudioMessagePlayer.vue'
 import LinkPreviewCard from '@/features/chat/components/LinkPreviewCard.vue'
+import MessageAttachments from '@/features/chat/components/MessageAttachments.vue'
 import Avatar from '@/shared/components/ui/Avatar.vue'
 import Badge from '@/shared/components/ui/Badge.vue'
 import Button from '@/shared/components/ui/Button.vue'
@@ -69,7 +71,7 @@ const canEdit = computed(
     !props.message.deleted &&
     !props.message.pending &&
     !props.message.audio &&
-    props.message.content.length > 0,
+    (props.message.content.length > 0 || props.message.attachments.length > 0),
 )
 const canDelete = computed(
   () => !props.message.deleted && !props.message.pending && (isAuthor.value || isPrivileged.value),
@@ -106,7 +108,14 @@ const tokenLines = computed(() =>
 )
 
 const firstLinkUrl = computed(() => {
-  if (props.message.deleted || props.message.audio || props.message.image) return null
+  if (
+    props.message.deleted ||
+    props.message.audio ||
+    props.message.image ||
+    props.message.attachments.length
+  ) {
+    return null
+  }
   for (const line of tokenLines.value) {
     for (const token of line) {
       if (token.type === 'link') return token.href
@@ -184,10 +193,72 @@ function jumpToReply(messageId: string) {
   window.setTimeout(() => target.classList.remove('reply-target-flash'), 1500)
 }
 
-async function copyText() {
-  const text =
-    props.message.content.join('\n') || (props.message.audio ? 'Mensagem de áudio' : '')
-  if (!text) return
+const hasText = computed(() => props.message.content.join('').trim().length > 0)
+
+const singleImageUrl = computed<string | null>(() => {
+  if (hasText.value || props.message.audio) return null
+  const imgs = props.message.attachments.filter((a) => a.type === 'IMAGE')
+  const vids = props.message.attachments.filter((a) => a.type === 'VIDEO')
+  if (imgs.length === 1 && vids.length === 0) return imgs[0].url
+  if (imgs.length === 0 && vids.length === 0 && props.message.image) return props.message.image
+  return null
+})
+
+const supportsImageClipboard =
+  typeof navigator !== 'undefined' &&
+  typeof navigator.clipboard?.write === 'function' &&
+  typeof ClipboardItem !== 'undefined'
+
+const copyMode = computed<'text' | 'image' | null>(() => {
+  if (hasText.value) return 'text'
+  if (singleImageUrl.value && supportsImageClipboard) return 'image'
+  return null
+})
+
+async function blobToPng(blob: Blob): Promise<Blob> {
+  if (blob.type === 'image/png') return blob
+  const objectUrl = URL.createObjectURL(blob)
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image()
+      el.onload = () => resolve(el)
+      el.onerror = () => reject(new Error('Falha ao decodificar imagem'))
+      el.src = objectUrl
+    })
+    const canvas = document.createElement('canvas')
+    canvas.width = img.naturalWidth || img.width
+    canvas.height = img.naturalHeight || img.height
+    const ctx = canvas.getContext('2d')
+    if (!ctx) throw new Error('Canvas indisponível')
+    ctx.drawImage(img, 0, 0)
+    const pngBlob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((b) => resolve(b), 'image/png'),
+    )
+    if (!pngBlob) throw new Error('Falha ao converter para PNG')
+    return pngBlob
+  } finally {
+    URL.revokeObjectURL(objectUrl)
+  }
+}
+
+async function copyMessage() {
+  if (!copyMode.value) return
+  if (copyMode.value === 'image' && singleImageUrl.value) {
+    try {
+      const res = await fetch(resolveMediaUrl(singleImageUrl.value))
+      if (!res.ok) return
+      const pngBlob = await blobToPng(await res.blob())
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })])
+      copied.value = true
+      setTimeout(() => (copied.value = false), 1500)
+    } catch {
+      return
+    }
+    return
+  }
+
+  const text = props.message.content.join('\n')
+  if (!text.trim()) return
   try {
     await navigator.clipboard.writeText(text)
   } catch {
@@ -202,10 +273,19 @@ async function copyText() {
   setTimeout(() => (copied.value = false), 1500)
 }
 
+function mediaFallbackExcerpt(): string {
+  if (props.message.audio) return 'Mensagem de áudio'
+  const imgs = props.message.attachments.filter((a) => a.type === 'IMAGE').length
+  const vids = props.message.attachments.filter((a) => a.type === 'VIDEO').length
+  if (imgs > 0 && vids > 0) return 'Mídia'
+  if (imgs > 0) return imgs === 1 ? 'Imagem' : `${imgs} imagens`
+  if (vids > 0) return vids === 1 ? 'Vídeo' : `${vids} vídeos`
+  if (props.message.image) return 'Imagem'
+  return ''
+}
+
 function reply() {
-  const excerpt =
-    props.message.content.join(' ').trim() ||
-    (props.message.audio ? 'Mensagem de áudio' : '')
+  const excerpt = props.message.content.join(' ').trim() || mediaFallbackExcerpt()
   emit('reply', {
     messageId: props.message.id,
     author: props.message.author,
@@ -215,9 +295,40 @@ function reply() {
   })
 }
 
+const removedAttachmentIds = ref<string[]>([])
+const failedEditThumbIds = ref<Record<string, boolean>>({})
+
+const remainingEditAttachmentsCount = computed(
+  () =>
+    props.message.attachments.filter(
+      (att) => !att.id || !removedAttachmentIds.value.includes(att.id),
+    ).length,
+)
+
+const canSaveEdit = computed(
+  () =>
+    !savingEdit.value &&
+    (draft.value.trim().length > 0 || remainingEditAttachmentsCount.value > 0),
+)
+
+function isAttachmentRemoved(attachmentId?: string): boolean {
+  return Boolean(attachmentId && removedAttachmentIds.value.includes(attachmentId))
+}
+
+function toggleRemoveAttachment(attachmentId?: string) {
+  if (!attachmentId) return
+  if (removedAttachmentIds.value.includes(attachmentId)) {
+    removedAttachmentIds.value = removedAttachmentIds.value.filter((id) => id !== attachmentId)
+  } else {
+    removedAttachmentIds.value = [...removedAttachmentIds.value, attachmentId]
+  }
+}
+
 async function beginEdit() {
   if (!canEdit.value) return
   draft.value = props.message.content.join('\n')
+  removedAttachmentIds.value = []
+  failedEditThumbIds.value = {}
   editError.value = ''
   editing.value = true
   await nextTick()
@@ -228,23 +339,30 @@ async function beginEdit() {
 function cancelEdit() {
   editing.value = false
   draft.value = ''
+  removedAttachmentIds.value = []
   editError.value = ''
 }
 
 async function saveEdit() {
   if (savingEdit.value) return
   const text = draft.value.trim()
-  if (!text) {
-    editError.value = 'Digite uma mensagem'
+  if (!text && remainingEditAttachmentsCount.value === 0) {
+    editError.value = 'Digite uma mensagem ou mantenha ao menos um anexo'
     return
   }
   savingEdit.value = true
   editError.value = ''
-  const ok = await chat.editMessage(props.message.id, text)
+  const ok = await chat.editMessage(
+    props.message.id,
+    text,
+    undefined,
+    removedAttachmentIds.value,
+  )
   savingEdit.value = false
   if (ok) {
     editing.value = false
     draft.value = ''
+    removedAttachmentIds.value = []
   } else {
     editError.value = chat.error || 'Não foi possível editar a mensagem'
   }
@@ -405,7 +523,7 @@ async function confirmDelete() {
               v-if="message.image"
               class="border-border mt-1 mb-1 max-w-lg overflow-hidden rounded-xl border"
             >
-              <img :src="message.image" alt="Imagem enviada" class="max-h-80 w-full object-cover" />
+              <img :src="resolveMediaUrl(message.image)" alt="Imagem enviada" class="max-h-80 w-full object-cover" />
             </div>
 
             <AudioMessagePlayer
@@ -415,7 +533,79 @@ async function confirmDelete() {
               class="mt-1.5 mb-1"
             />
 
+            <MessageAttachments
+              v-if="message.attachments.length && !editing"
+              :attachments="message.attachments"
+              class="mb-1"
+            />
+
             <form v-if="editing" class="mt-1.5 space-y-2" @submit.prevent="saveEdit">
+              <div
+                v-if="message.attachments.length"
+                class="flex flex-wrap gap-2"
+              >
+                <div
+                  v-for="(att, attIdx) in message.attachments"
+                  :key="att.id ?? att.url + attIdx"
+                  class="border-border bg-card flex items-center gap-2 rounded-lg border p-1.5 transition-opacity duration-150"
+                  :class="isAttachmentRemoved(att.id) ? 'opacity-45' : 'opacity-100'"
+                >
+                  <div class="bg-muted h-10 w-10 shrink-0 overflow-hidden rounded-md">
+                    <div
+                      v-if="att.type === 'IMAGE' && failedEditThumbIds[att.id ?? att.url + attIdx]"
+                      class="text-muted-foreground flex h-full w-full items-center justify-center"
+                    >
+                      <ImageOff class="h-4 w-4" />
+                    </div>
+                    <img
+                      v-else-if="att.type === 'IMAGE'"
+                      :src="resolveMediaUrl(att.url)"
+                      alt="Anexo"
+                      class="h-full w-full object-cover"
+                      @error="failedEditThumbIds = { ...failedEditThumbIds, [att.id ?? att.url + attIdx]: true }"
+                    />
+                    <div
+                      v-else
+                      class="text-muted-foreground flex h-full w-full items-center justify-center"
+                    >
+                      <Film class="h-4 w-4" />
+                    </div>
+                  </div>
+                  <span
+                    class="text-xs font-medium text-foreground"
+                    :class="isAttachmentRemoved(att.id) && 'line-through'"
+                  >
+                    {{ att.type === 'IMAGE' ? 'Imagem' : 'Vídeo' }}
+                  </span>
+                  <button
+                    v-if="att.id"
+                    type="button"
+                    class="focus-brand flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-colors"
+                    :class="
+                      isAttachmentRemoved(att.id)
+                        ? 'text-brand-text hover:bg-brand/15'
+                        : 'text-muted-foreground hover:bg-destructive/15 hover:text-destructive'
+                    "
+                    :aria-label="
+                      isAttachmentRemoved(att.id)
+                        ? 'Restaurar anexo'
+                        : 'Remover anexo'
+                    "
+                    :title="
+                      isAttachmentRemoved(att.id)
+                        ? 'Restaurar anexo'
+                        : 'Remover anexo'
+                    "
+                    @click="toggleRemoveAttachment(att.id)"
+                  >
+                    <RotateCcw
+                      v-if="isAttachmentRemoved(att.id)"
+                      class="h-3.5 w-3.5"
+                    />
+                    <Trash2 v-else class="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
               <textarea
                 ref="editField"
                 v-model="draft"
@@ -426,7 +616,7 @@ async function confirmDelete() {
                 @keydown="onEditKeydown"
               />
               <div class="flex flex-wrap items-center gap-2">
-                <Button type="submit" size="sm" :disabled="savingEdit || !draft.trim()">
+                <Button type="submit" size="sm" :disabled="!canSaveEdit">
                   {{ savingEdit ? 'Salvando...' : 'Salvar' }}
                 </Button>
                 <Button
@@ -522,7 +712,7 @@ async function confirmDelete() {
 
       <div
         v-if="!message.pending && !message.deleted && !editing"
-        class="border-border bg-card absolute -top-3 right-2 flex items-center gap-0.5 rounded-lg border p-0.5 opacity-0 shadow-sm transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
+        class="border-border bg-card pointer-events-none absolute top-1.5 right-2 z-20 flex items-center gap-0.5 rounded-lg border p-0.5 opacity-0 shadow-sm transition-opacity duration-150 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100"
       >
         <button
           type="button"
@@ -554,11 +744,26 @@ async function confirmDelete() {
           <Trash2 class="h-4 w-4" />
         </button>
         <button
+          v-if="copyMode"
           type="button"
           class="focus-brand text-muted-foreground hover:bg-accent hover:text-foreground flex h-8 w-8 items-center justify-center rounded-md"
-          :aria-label="copied ? 'Texto copiado' : 'Copiar texto'"
-          v-tooltip="copied ? 'Copiado' : 'Copiar'"
-          @click="copyText"
+          :aria-label="
+            copied
+              ? copyMode === 'image'
+                ? 'Imagem copiada'
+                : 'Texto copiado'
+              : copyMode === 'image'
+                ? 'Copiar imagem'
+                : 'Copiar texto'
+          "
+          v-tooltip="
+            copied
+              ? 'Copiado'
+              : copyMode === 'image'
+                ? 'Copiar imagem'
+                : 'Copiar texto'
+          "
+          @click="copyMessage"
         >
           <Check v-if="copied" class="text-presence-online h-4 w-4" />
           <Copy v-else class="h-4 w-4" />

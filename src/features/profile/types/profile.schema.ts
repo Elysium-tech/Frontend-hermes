@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+const AVATAR_IMAGE_PATH_PATTERN = /^\/media\/image\/[a-f0-9-]{36}\.(jpg|png|gif|webp)$/
+
 export const UpdateProfileSchema = z.object({
   displayName: z
     .string()
@@ -10,7 +12,10 @@ export const UpdateProfileSchema = z.object({
   bio: z.string().max(300, 'Bio deve ter no máximo 300 caracteres').nullable().optional(),
   avatarUrl: z
     .string()
-    .url('URL do avatar inválida')
+    .refine(
+      (value) => value === '' || AVATAR_IMAGE_PATH_PATTERN.test(value),
+      'Avatar inválido. Envie um arquivo de imagem.',
+    )
     .nullable()
     .optional()
     .or(z.literal('')),

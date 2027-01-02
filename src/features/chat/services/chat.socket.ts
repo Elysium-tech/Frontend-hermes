@@ -1,6 +1,7 @@
 import { io, type Socket } from 'socket.io-client'
 import { TOKEN_STORAGE_KEY } from '@/services/api'
 import type { BackendMessage } from '@/features/chat/services/chat.api'
+import type { MediaAttachmentPayload } from '@/features/chat/services/media-upload'
 import type { AudioAttachment } from '@/shared/types/audio'
 
 export type ChatConnectionStatus = 'connected' | 'disconnected' | 'error'
@@ -25,6 +26,7 @@ export interface SendPayload {
   content: string
   clientMessageId: string
   audio?: AudioAttachment
+  attachments?: MediaAttachmentPayload[]
   replyToId?: string
 }
 

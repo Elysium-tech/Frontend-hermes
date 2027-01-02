@@ -4,6 +4,7 @@ import { Plus } from '@lucide/vue'
 import { RouterLink } from 'vue-router'
 import type { Guild } from '@/features/servers/types/server.schema'
 import HermesMark from '@/shared/components/HermesMark.vue'
+import { resolveMediaUrl } from '@/features/chat/services/audio-media'
 import { cn } from '@/shared/utils/cn'
 
 defineProps<{ guilds: Guild[]; activeGuildId: string }>()
@@ -61,7 +62,7 @@ function markIconFailed(url: string) {
       />
       <img
         v-if="guild.iconUrl && !failedIconByUrl[guild.iconUrl]"
-        :src="guild.iconUrl"
+        :src="resolveMediaUrl(guild.iconUrl)"
         :alt="guild.name"
         class="h-full w-full object-cover"
         @error="markIconFailed(guild.iconUrl)"

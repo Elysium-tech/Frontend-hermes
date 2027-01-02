@@ -6,6 +6,19 @@ export const MessageAudioSchema = z.object({
   mimeType: z.string().optional(),
 })
 
+export const MessageAttachmentSchema = z.object({
+  id: z.string().optional(),
+  type: z.enum(['IMAGE', 'VIDEO']),
+  url: z.string().min(1),
+  mimeType: z.string().min(1),
+  size: z.number().int().positive(),
+  width: z.number().int().nullable().optional(),
+  height: z.number().int().nullable().optional(),
+  durationMs: z.number().int().nullable().optional(),
+})
+
+export type MessageAttachment = z.infer<typeof MessageAttachmentSchema>
+
 export const MessageReplySchema = z.object({
   id: z.string(),
   author: z.string(),
@@ -27,6 +40,7 @@ export const MessageSchema = z.object({
   fallback: z.string().default('??'),
   content: z.array(z.string()),
   audio: MessageAudioSchema.optional(),
+  attachments: z.array(MessageAttachmentSchema).default([]),
   timestamp: z.string(),
   createdAt: z.string().optional(),
   dateLabel: z.string().optional(),

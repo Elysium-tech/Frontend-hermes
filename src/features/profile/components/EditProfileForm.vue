@@ -5,6 +5,7 @@ import Card from '@/shared/components/ui/Card.vue'
 import FormField from '@/shared/components/ui/FormField.vue'
 import Input from '@/shared/components/ui/Input.vue'
 import Textarea from '@/shared/components/ui/Textarea.vue'
+import ImageUploadField from '@/shared/components/ui/ImageUploadField.vue'
 import StatusSelect from '@/features/profile/components/StatusSelect.vue'
 import { UpdateProfileSchema, type BackendStatus } from '@/features/profile/types/profile.schema'
 import type { User } from '@/features/auth/types/auth.schema'
@@ -98,9 +99,15 @@ function submit() {
       <FormField label="Bio" :error="fieldErrors.bio" hint="Até 300 caracteres.">
         <Textarea v-model="form.bio" placeholder="Conte um pouco sobre você..." />
       </FormField>
-      <FormField label="Avatar (URL)" :error="fieldErrors.avatarUrl">
-        <Input v-model="form.avatarUrl" placeholder="https://..." />
-      </FormField>
+      <ImageUploadField
+        v-model="form.avatarUrl"
+        label="Foto de perfil"
+        :fallback-text="form.displayName.trim() || user?.displayName || user?.username || 'U'"
+        hint="Envie uma foto (PNG, JPG, GIF ou WebP até 10 MB)."
+        :error="fieldErrors.avatarUrl"
+        input-id="profile-avatar-upload"
+        preview-alt="Prévia da foto de perfil"
+      />
       <FormField
         label="Cor do nome"
         :error="fieldErrors.nameColor"
