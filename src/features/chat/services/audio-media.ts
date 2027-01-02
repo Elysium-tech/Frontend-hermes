@@ -30,6 +30,9 @@ export function resolveMediaUrl(url?: string | null): string {
   const base = (import.meta.env.VITE_API_URL as string | undefined) ?? '/api'
   const normalizedBase = base.replace(/\/$/, '')
   if (url.startsWith('/') && normalizedBase && normalizedBase !== '/') {
+    if (url === normalizedBase || url.startsWith(`${normalizedBase}/`)) {
+      return url
+    }
     return `${normalizedBase}${url}`
   }
   return url

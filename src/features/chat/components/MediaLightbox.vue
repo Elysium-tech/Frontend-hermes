@@ -27,6 +27,7 @@ const currentIndex = ref(0)
 const zoomed = ref(false)
 const imageError = ref(false)
 const retryNonce = ref(0)
+const failedThumbs = ref<Record<number, boolean>>({})
 
 const hasMultiple = computed(() => props.items.length > 1)
 const activeItem = computed(() => props.items[currentIndex.value] ?? null)
@@ -91,6 +92,7 @@ watch(
       zoomed.value = false
       imageError.value = false
       retryNonce.value = 0
+      failedThumbs.value = {}
     }
   },
   { immediate: true },
@@ -249,10 +251,18 @@ onBeforeUnmount(() => {
             :aria-label="`Ir para imagem ${idx + 1}`"
             @click="selectIndex(idx)"
           >
+            <div
+              v-if="failedThumbs[idx]"
+              class="flex h-full w-full items-center justify-center bg-white/10 text-white/60"
+            >
+              <ImageOff class="h-4 w-4" />
+            </div>
             <img
+              v-else
               :src="resolveMediaUrl(item.src)"
               :alt="item.alt || `Miniatura ${idx + 1}`"
               class="h-full w-full object-cover"
+              @error="failedThumbs = { ...failedThumbs, [idx]: true }"
             />
           </button>
         </div>
